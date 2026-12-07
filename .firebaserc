@@ -1,0 +1,8 @@
+{
+  "projects": {
+    "default": "archers-legion-dev",
+    "dev": "archers-legion-dev",
+    "staging": "archers-legion-staging",
+    "prod": "archers-legion-prod"
+  }
+}

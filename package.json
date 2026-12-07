@@ -1,0 +1,36 @@
+{
+  "name": "archers-legion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Universal Training Session Management Platform (Archery module first)",
+  "workspaces": [
+    "packages/shared",
+    "functions",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=apps/web",
+    "build": "npm run build --workspace=packages/shared && npm run build --workspace=functions && npm run build --workspace=apps/web",
+    "emulators": "firebase emulators:start --import=./emulator-data --export-on-exit",
+    "emulators:exec": "firebase emulators:exec",
+    "seed": "npm run seed --workspace=functions",
+    "test": "vitest run",
+    "test:rules": "firebase emulators:exec --only auth,firestore \"vitest run tests/rules\"",
+    "test:functions": "firebase emulators:exec --only auth,firestore,functions \"vitest run tests/functions\"",
+    "test:p1": "firebase emulators:exec --only auth,firestore,functions \"vitest run tests/p1\"",
+    "test:p2": "firebase emulators:exec --only auth,firestore \"vitest run tests/p2\"",
+    "test:p2b": "vitest run tests/p2b",
+    "test:p3": "firebase emulators:exec --only auth,firestore,functions \"vitest run tests/p3\"",
+    "typecheck": "npm run typecheck --workspace=packages/shared && npm run typecheck --workspace=functions && npm run typecheck --workspace=apps/web"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "firebase-admin": "^13.0.0",
+    "firebase-tools": "^13.29.0",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

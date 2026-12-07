@@ -1,0 +1,569 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Plus, Play, Square, XCircle, Pencil, Search, Calendar } from 'lucide-react';
+import { ZodError } from 'zod';
+import {
+  CheckinRecord,
+  formatDateDDMMYYYY,
+  PlayerRecord,
+  SessionRecord,
+  SessionStatus,
+} from '@archers-legion/shared';
+import { useSportProfile } from '../../modules/SportProfileContext';
+import {
+  createSession,
+  subscribeSessions,
+  updateSession,
+} from '../../repositories/sessionsRepository';
+import { listPlayers, subscribeSessionCheckins } from '../../repositories/checkinRepository';
+import { Card, CardContent, CardHeader } from '../../components/ui/Card';
+import { Button } from '../../components/ui/Button';
+import { StatusChip, type StatusKind } from '../../components/ui/StatusChip';
+import { BottomSheet } from '../../components/ui/BottomSheet';
+import { Skeleton, StateView } from '../../components/ui/StateView';
+
+function statusToChip(status: SessionStatus): { kind: StatusKind; label: string } {
+  switch (status) {
+    case 'open':
+      return { kind: 'shooting', label: 'Open' };
+    case 'closed':
+      return { kind: 'done', label: 'Closed' };
+    case 'cancelled':
+      return { kind: 'rejected', label: 'Cancelled' };
+    default:
+      return { kind: 'waiting', label: 'Scheduled' };
+  }
+}
+
+export function AdminSessionsPage({
+  onOpenLiveFloor,
+}: {
+  onOpenLiveFloor?: () => void;
+}) {
+  const { activeSportId, activeModule } = useSportProfile();
+  const { terminology } = activeModule.base.config;
+
+  const [sessions, setSessions] = useState<SessionRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [searchText, setSearchText] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
+  const dateInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState<string>('');
+  const [dashboardCheckins, setDashboardCheckins] = useState<CheckinRecord[]>([]);
+  const [players, setPlayers] = useState<PlayerRecord[]>([]);
+  const [closeConfirmTarget, setCloseConfirmTarget] = useState<SessionRecord | null>(null);
+
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [editing, setEditing] = useState<SessionRecord | null>(null);
+  const [name, setName] = useState('');
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [startTime, setStartTime] = useState('07:00');
+  const [endTime, setEndTime] = useState('09:00');
+  const [roundsPerPlayer, setRoundsPerPlayer] = useState('');
+  const [notes, setNotes] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setLoading(true);
+    const unsub = subscribeSessions(
+      activeSportId,
+      (items) => {
+        setSessions(items);
+        setLoading(false);
+        setError(null);
+      },
+      () => {
+        setError('Unable to load sessions.');
+        setLoading(false);
+      }
+    );
+    void listPlayers(activeSportId).then(setPlayers);
+    return () => unsub();
+  }, [activeSportId]);
+
+  const playerMap = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
+
+  useEffect(() => {
+    if (!selectedSessionId) {
+      setDashboardCheckins([]);
+      return;
+    }
+    return subscribeSessionCheckins(
+      activeSportId,
+      selectedSessionId,
+      (items) => setDashboardCheckins(items),
+      () => {}
+    );
+  }, [activeSportId, selectedSessionId]);
+
+  const filteredSessions = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    const list = sessions.filter((s) => {
+      if (dateFilter && s.date !== dateFilter) return false;
+      if (q && !s.name.toLowerCase().includes(q) && !formatDateDDMMYYYY(s.date).includes(q)) {
+        return false;
+      }
+      return true;
+    });
+    return [...list].sort((a, b) => {
+      const aOpen = a.status === 'open' ? 0 : 1;
+      const bOpen = b.status === 'open' ? 0 : 1;
+      if (aOpen !== bOpen) return aOpen - bOpen;
+      return b.date.localeCompare(a.date);
+    });
+  }, [sessions, searchText, dateFilter]);
+
+  useEffect(() => {
+    if (
+      filteredSessions.length > 0 &&
+      !filteredSessions.some((s) => s.id === selectedSessionId)
+    ) {
+      setSelectedSessionId(filteredSessions[0].id);
+    }
+  }, [filteredSessions, selectedSessionId]);
+
+  const selectedSession = useMemo(
+    () => sessions.find((s) => s.id === selectedSessionId) ?? null,
+    [sessions, selectedSessionId]
+  );
+
+  const openCreate = () => {
+    setEditing(null);
+    setName('');
+    setDate(new Date().toISOString().slice(0, 10));
+    setStartTime('07:00');
+    setEndTime('09:00');
+    setRoundsPerPlayer('');
+    setNotes('');
+    setFormError(null);
+    setSheetOpen(true);
+  };
+
+  const openEdit = (session: SessionRecord) => {
+    setEditing(session);
+    setName(session.name);
+    setDate(session.date);
+    setStartTime(session.startTime);
+    setEndTime(session.endTime);
+    setRoundsPerPlayer(String(session.roundsPerPlayer));
+    setNotes(session.notes);
+    setFormError(null);
+    setSheetOpen(true);
+  };
+
+  const handleSave = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setFormError(null);
+    try {
+      const trimmedName = name.trim().toLowerCase();
+      const duplicate = sessions.some(
+        (s) => s.id !== editing?.id && s.name.trim().toLowerCase() === trimmedName
+      );
+      if (duplicate) {
+        setFormError('A session with this name already exists.');
+        setSaving(false);
+        return;
+      }
+
+      const parsedRounds = Number(roundsPerPlayer);
+      if (!roundsPerPlayer.trim() || Number.isNaN(parsedRounds)) {
+        setFormError(
+          `Please enter the number of ${terminology.playUnitPlural.toLowerCase()} per player.`
+        );
+        setSaving(false);
+        return;
+      }
+      if (editing) {
+        await updateSession(activeSportId, editing.id, {
+          name,
+          date,
+          startTime,
+          endTime,
+          roundsPerPlayer: parsedRounds,
+          notes,
+        });
+      } else {
+        await createSession(activeSportId, {
+          name,
+          date,
+          startTime,
+          endTime,
+          roundsPerPlayer: parsedRounds,
+          notes,
+          status: 'scheduled',
+        });
+      }
+      setSheetOpen(false);
+    } catch (err: unknown) {
+      if (err instanceof ZodError) {
+        setFormError(err.issues[0]?.message ?? 'Please check your inputs and try again.');
+      } else {
+        setFormError(
+          err instanceof Error ? err.message : 'Could not save session. Please try again.'
+        );
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleStatusChange = async (session: SessionRecord, status: SessionStatus) => {
+    await updateSession(activeSportId, session.id, { status });
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-xl font-bold tracking-tight">Sessions</h1>
+        <Button haptic onClick={openCreate}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          New Session
+        </Button>
+      </div>
+
+      {loading ? (
+        <div className="space-y-3">
+          <Skeleton className="h-28 w-full" />
+          <Skeleton className="h-28 w-full" />
+        </div>
+      ) : error ? (
+        <StateView kind="error" title="Error loading sessions" description={error} />
+      ) : sessions.length === 0 ? (
+        <StateView
+          kind="empty"
+          title="No training sessions yet"
+          description="Create your first session so players can see upcoming times live."
+          action={
+            <Button onClick={openCreate}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Create Session
+            </Button>
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          {/* Search & Calendar Icon Filter on same line */}
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search
+                className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[var(--text-muted)]"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Search sessions..."
+                className="min-h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] pr-3 pl-9 text-sm"
+              />
+            </div>
+            <div className="relative shrink-0">
+              <input
+                ref={dateInputRef}
+                type="date"
+                value={dateFilter}
+                onChange={(e) => setDateFilter(e.target.value)}
+                aria-label="Filter by date"
+                className="sr-only"
+              />
+              <Button
+                variant={dateFilter ? 'primary' : 'secondary'}
+                onClick={() => {
+                  const el = dateInputRef.current;
+                  if (el && typeof el.showPicker === 'function') {
+                    el.showPicker();
+                  } else {
+                    el?.click();
+                  }
+                }}
+                aria-label="Pick date filter"
+              >
+                <Calendar className="h-4 w-4" aria-hidden="true" />
+                {dateFilter ? formatDateDDMMYYYY(dateFilter) : null}
+              </Button>
+            </div>
+            {dateFilter ? (
+              <Button variant="ghost" onClick={() => setDateFilter('')}>
+                Clear
+              </Button>
+            ) : null}
+          </div>
+
+          {/* Section 1: Session Cards (1 card per slide, swipeable horizontally) */}
+          <section className="space-y-2">
+            <h2 className="text-sm font-bold tracking-tight">Session Cards</h2>
+            <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2">
+              {filteredSessions.map((session) => {
+                const chip = statusToChip(session.status);
+                const isSelected = session.id === selectedSessionId;
+                return (
+                  <Card
+                    key={session.id}
+                    className={`min-w-full shrink-0 snap-center ${
+                      isSelected ? 'border-2 border-[var(--sport-accent)]' : ''
+                    }`}
+                  >
+                    <CardHeader>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSessionId(session.id)}
+                        className="min-w-0 text-left"
+                      >
+                        <div className="truncate text-base font-bold hover:underline">
+                          {session.name || formatDateDDMMYYYY(session.date)}
+                        </div>
+                        <div className="text-xs text-[var(--text-muted)]">
+                          {formatDateDDMMYYYY(session.date)} · {session.startTime} –{' '}
+                          {session.endTime} · {session.roundsPerPlayer}{' '}
+                          {terminology.playUnitPlural}
+                        </div>
+                      </button>
+                      <StatusChip status={chip.kind} label={chip.label} />
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {session.notes ? (
+                        <p className="text-xs text-[var(--text-muted)]">{session.notes}</p>
+                      ) : null}
+                      <div className="flex flex-wrap gap-2">
+                        {session.status === 'scheduled' ? (
+                          <Button
+                            haptic
+                            onClick={() => handleStatusChange(session, 'open')}
+                          >
+                            <Play className="h-4 w-4" aria-hidden="true" />
+                            Open
+                          </Button>
+                        ) : null}
+                        {session.status === 'open' ? (
+                          <>
+                            {onOpenLiveFloor ? (
+                              <Button onClick={onOpenLiveFloor}>Go to Floor</Button>
+                            ) : null}
+                            <Button
+                              haptic
+                              variant="secondary"
+                              onClick={() => setCloseConfirmTarget(session)}
+                            >
+                              <Square className="h-4 w-4" aria-hidden="true" />
+                              Close
+                            </Button>
+                          </>
+                        ) : null}
+                        {session.status !== 'cancelled' && session.status !== 'closed' ? (
+                          <Button variant="ghost" onClick={() => openEdit(session)}>
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                            Edit
+                          </Button>
+                        ) : null}
+                        {session.status === 'scheduled' ? (
+                          <Button
+                            variant="danger"
+                            onClick={() => handleStatusChange(session, 'cancelled')}
+                          >
+                            <XCircle className="h-4 w-4" aria-hidden="true" />
+                            Cancel
+                          </Button>
+                        ) : null}
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          </section>
+
+          <hr className="border-[var(--border)]" />
+
+          {/* Section 2: Session Dashboard (always shown, including live) */}
+          <section className="space-y-2">
+            <h2 className="text-sm font-bold tracking-tight">Session Dashboard</h2>
+            {selectedSession ? (
+              <Card>
+                <CardHeader>
+                  <div className="min-w-0">
+                    <h3 className="truncate text-base font-bold">
+                      {selectedSession.name || formatDateDDMMYYYY(selectedSession.date)}
+                    </h3>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {formatDateDDMMYYYY(selectedSession.date)} · {dashboardCheckins.length}{' '}
+                      player(s)
+                    </p>
+                  </div>
+                  <StatusChip
+                    status={statusToChip(selectedSession.status).kind}
+                    label={statusToChip(selectedSession.status).label}
+                  />
+                </CardHeader>
+                <CardContent>
+                  {dashboardCheckins.length === 0 ? (
+                    <p className="text-sm text-[var(--text-muted)]">No players in this session.</p>
+                  ) : (
+                    <div className="divide-y divide-[var(--border)]">
+                      {dashboardCheckins.map((c) => (
+                        <div key={c.id} className="flex items-center justify-between py-2 text-sm">
+                          <span className="truncate font-medium">
+                            {playerMap.get(c.id)?.name ?? c.id}
+                          </span>
+                          <span className="shrink-0 text-[var(--text-muted)]">
+                            {c.roundsPlayed} / {c.roundsAllotted} {terminology.playUnitPlural}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            ) : null}
+          </section>
+        </div>
+      )}
+
+      <BottomSheet
+        open={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        title={editing ? 'Edit Session' : 'Create Session'}
+      >
+        <form onSubmit={handleSave} className="space-y-4">
+          {formError ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-[var(--status-rejected-border)] bg-[var(--status-rejected-bg)] px-3 py-2 text-sm text-[var(--status-rejected-fg)]"
+            >
+              {formError}
+            </div>
+          ) : null}
+
+          <div>
+            <label className="mb-1 block text-sm font-medium" htmlFor="sess-name">
+              Session name
+            </label>
+            <input
+              id="sess-name"
+              type="text"
+              required
+              maxLength={80}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Morning Practice"
+              className="min-h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-sm font-medium" htmlFor="sess-date">
+              Date
+            </label>
+            <input
+              id="sess-date"
+              type="date"
+              required
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="min-h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-sm font-medium" htmlFor="sess-start">
+                Start time
+              </label>
+              <input
+                id="sess-start"
+                type="time"
+                required
+                value={startTime}
+                onChange={(e) => setStartTime(e.target.value)}
+                className="min-h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium" htmlFor="sess-end">
+                End time
+              </label>
+              <input
+                id="sess-end"
+                type="time"
+                required
+                value={endTime}
+                onChange={(e) => setEndTime(e.target.value)}
+                className="min-h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-sm font-medium" htmlFor="sess-rounds">
+              {terminology.playUnitPlural} per player
+            </label>
+            <input
+              id="sess-rounds"
+              type="number"
+              min={1}
+              max={100}
+              required
+              value={roundsPerPlayer}
+              onChange={(e) => setRoundsPerPlayer(e.target.value)}
+              placeholder={`Enter ${terminology.playUnitPlural.toLowerCase()} per player`}
+              className="min-h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-sm font-medium" htmlFor="sess-notes">
+              Notes (optional)
+            </label>
+            <textarea
+              id="sess-notes"
+              rows={2}
+              maxLength={500}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] p-3"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setSheetOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" haptic disabled={saving}>
+              {saving ? 'Saving...' : editing ? 'Save Changes' : 'Create Session'}
+            </Button>
+          </div>
+        </form>
+      </BottomSheet>
+
+      {/* Close Session Confirmation */}
+      <BottomSheet
+        open={Boolean(closeConfirmTarget)}
+        onClose={() => setCloseConfirmTarget(null)}
+        title="Close Session?"
+      >
+        <p className="text-sm text-[var(--text-muted)]">
+          Are you sure you want to close{' '}
+          <strong>{closeConfirmTarget?.name || 'this session'}</strong>? Players will no longer
+          be able to check in or record rounds.
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setCloseConfirmTarget(null)}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            onClick={async () => {
+              if (!closeConfirmTarget) return;
+              await handleStatusChange(closeConfirmTarget, 'closed');
+              setCloseConfirmTarget(null);
+            }}
+          >
+            Close Session
+          </Button>
+        </div>
+      </BottomSheet>
+    </div>
+  );
+}

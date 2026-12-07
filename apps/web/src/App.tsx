@@ -1,0 +1,161 @@
+import { lazy, Suspense, useState } from 'react';
+import { LogOut, Download } from 'lucide-react';
+import { useAuth } from './lib/auth';
+import { useOnlineStatus, usePwaInstall } from './lib/pwa';
+import {
+  ADMIN_NAV_ITEMS,
+  AppShell,
+  PLAYER_NAV_ITEMS,
+} from './components/layout/AppShell';
+import { Button } from './components/ui/Button';
+import { Skeleton, StateView } from './components/ui/StateView';
+
+const LoginPage = lazy(() =>
+  import('./pages/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+const AdminSessionsPage = lazy(() =>
+  import('./pages/admin/AdminSessionsPage').then((m) => ({ default: m.AdminSessionsPage }))
+);
+const AdminCheckinPage = lazy(() =>
+  import('./pages/admin/AdminCheckinPage').then((m) => ({ default: m.AdminCheckinPage }))
+);
+const AdminTournamentsPage = lazy(() =>
+  import('./pages/admin/AdminTournamentsPage').then((m) => ({ default: m.AdminTournamentsPage }))
+);
+const AdminPlayersPage = lazy(() =>
+  import('./pages/admin/AdminPlayersPage').then((m) => ({ default: m.AdminPlayersPage }))
+);
+const AdminSettingsPage = lazy(() =>
+  import('./pages/admin/AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage }))
+);
+const PlayerHomePage = lazy(() =>
+  import('./pages/player/PlayerHomePage').then((m) => ({ default: m.PlayerHomePage }))
+);
+const PlayerSessionsPage = lazy(() =>
+  import('./pages/player/PlayerSessionsPage').then((m) => ({ default: m.PlayerSessionsPage }))
+);
+const PlayerTournamentPage = lazy(() =>
+  import('./pages/player/PlayerTournamentPage').then((m) => ({ default: m.PlayerTournamentPage }))
+);
+const PlayerHistoryPage = lazy(() =>
+  import('./pages/player/PlayerHistoryPage').then((m) => ({ default: m.PlayerHistoryPage }))
+);
+
+export function App() {
+  const { user, role, loading, signOutAndClear } = useAuth();
+  const online = useOnlineStatus();
+  const { canInstall, promptInstall } = usePwaInstall();
+  const [adminTab, setAdminTab] = useState('sessions');
+  const [floorPreselect, setFloorPreselect] = useState<{
+    kind: 'session' | 'tournament';
+    id: string;
+  } | null>(null);
+  const [playerTab, setPlayerTab] = useState('home');
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-md space-y-4 p-6">
+        <Skeleton className="h-10 w-40" />
+        <Skeleton className="h-44 w-full" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <Suspense fallback={<Skeleton className="mx-auto mt-10 h-64 max-w-md" />}>
+        <LoginPage />
+      </Suspense>
+    );
+  }
+
+  if (!role) {
+    return (
+      <div className="mx-auto max-w-md p-6">
+        <StateView
+          kind="error"
+          title="No active sport membership"
+          description="Your account does not have an active role for this sport."
+          action={
+            <Button variant="secondary" onClick={signOutAndClear}>
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              Sign out
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  if (role === 'admin') {
+    return (
+      <AppShell
+        navItems={ADMIN_NAV_ITEMS}
+        activeTab={adminTab}
+        onTabChange={setAdminTab}
+        isOffline={!online}
+        headerExtra={
+          canInstall ? (
+            <Button variant="secondary" onClick={promptInstall}>
+              <Download className="h-4 w-4" aria-hidden="true" />
+              Install
+            </Button>
+          ) : null
+        }
+      >
+        <Suspense fallback={<Skeleton className="h-44 w-full" />}>
+          {adminTab === 'sessions' ? (
+            <AdminSessionsPage onOpenLiveFloor={() => setAdminTab('floor')} />
+          ) : adminTab === 'floor' ? (
+            <AdminCheckinPage preselectedEvent={floorPreselect} />
+          ) : adminTab === 'tournaments' ? (
+            <AdminTournamentsPage
+              onOpenLiveFloor={(tournamentId) => {
+                setFloorPreselect({ kind: 'tournament', id: tournamentId });
+                setAdminTab('floor');
+              }}
+            />
+          ) : adminTab === 'players' ? (
+            <AdminPlayersPage />
+          ) : (
+            <AdminSettingsPage />
+          )}
+        </Suspense>
+      </AppShell>
+    );
+  }
+
+  return (
+    <AppShell
+      navItems={PLAYER_NAV_ITEMS}
+      activeTab={playerTab}
+      onTabChange={setPlayerTab}
+      isOffline={!online}
+      headerExtra={
+        <div className="flex items-center gap-1">
+          {canInstall ? (
+            <Button variant="secondary" onClick={promptInstall}>
+              <Download className="h-4 w-4" aria-hidden="true" />
+              Install
+            </Button>
+          ) : null}
+          <Button variant="ghost" onClick={signOutAndClear} aria-label="Sign out">
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        </div>
+      }
+    >
+      <Suspense fallback={<Skeleton className="h-44 w-full" />}>
+        {playerTab === 'home' ? (
+          <PlayerHomePage />
+        ) : playerTab === 'sessions' ? (
+          <PlayerSessionsPage />
+        ) : playerTab === 'tournament' ? (
+          <PlayerTournamentPage />
+        ) : (
+          <PlayerHistoryPage />
+        )}
+      </Suspense>
+    </AppShell>
+  );
+}

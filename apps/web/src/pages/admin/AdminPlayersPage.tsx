@@ -1,0 +1,645 @@
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from 'react';
+import { CheckCircle2, QrCode, Search, Trash2, Upload, UserPlus } from 'lucide-react';
+import { httpsCallable } from 'firebase/functions';
+import {
+  CheckinRecord,
+  formatDateDDMMYYYY,
+  PlayerRecord,
+  SessionRecord,
+  TournamentEntryRecord,
+  TournamentRecord,
+} from '@archers-legion/shared';
+import { functions } from '../../lib/firebase';
+import { useSportProfile } from '../../modules/SportProfileContext';
+import { subscribeSessions } from '../../repositories/sessionsRepository';
+import {
+  enrollPlayerInTournament,
+  subscribeTournamentEntries,
+  subscribeTournaments,
+} from '../../repositories/tournamentsRepository';
+import {
+  checkInPlayer,
+  createOrGetWalkInPlayer,
+  defaultTicketResolver,
+  importTicketsCsv,
+  listPlayers,
+  subscribeSessionCheckins,
+} from '../../repositories/checkinRepository';
+import { Card, CardContent, CardHeader } from '../../components/ui/Card';
+import { Button } from '../../components/ui/Button';
+import { StatusChip } from '../../components/ui/StatusChip';
+import { BottomSheet } from '../../components/ui/BottomSheet';
+import { Skeleton, StateView } from '../../components/ui/StateView';
+import { triggerHaptic } from '../../lib/utils';
+
+const LazyQrScannerView = lazy(() =>
+  import('../../components/checkin/QrScannerView').then((m) => ({
+    default: m.QrScannerView,
+  }))
+);
+
+type ActiveEvent =
+  | { kind: 'session'; id: string; label: string; session: SessionRecord }
+  | { kind: 'tournament'; id: string; label: string; tournament: TournamentRecord };
+
+export function AdminPlayersPage() {
+  const { activeSportId } = useSportProfile();
+  const [players, setPlayers] = useState<PlayerRecord[]>([]);
+  const [openSessions, setOpenSessions] = useState<SessionRecord[]>([]);
+  const [liveTournaments, setLiveTournaments] = useState<TournamentRecord[]>([]);
+  const [selectedEventKey, setSelectedEventKey] = useState<string>('');
+  const [sessionCheckins, setSessionCheckins] = useState<CheckinRecord[]>([]);
+  const [tournamentEntries, setTournamentEntries] = useState<TournamentEntryRecord[]>([]);
+  const [searchText, setSearchText] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ kind: 'success' | 'info' | 'error'; text: string } | null>(null);
+
+  const [qrOpen, setQrOpen] = useState(false);
+  const [walkInOpen, setWalkInOpen] = useState(false);
+  const [csvOpen, setCsvOpen] = useState(false);
+  const [walkInName, setWalkInName] = useState('');
+  const [walkInPhone, setWalkInPhone] = useState('+91');
+  const [csvText, setCsvText] = useState('');
+
+  const [removeTarget, setRemoveTarget] = useState<{
+    targetType: 'session_checkin' | 'tournament_entry' | 'registered_player';
+    eventId?: string;
+    playerId: string;
+    name: string;
+  } | null>(null);
+
+  const refreshPlayers = useCallback(async () => {
+    const list = await listPlayers(activeSportId);
+    setPlayers(list);
+  }, [activeSportId]);
+
+  useEffect(() => {
+    setLoading(true);
+    const unsub = subscribeSessions(
+      activeSportId,
+      (items) => setOpenSessions(items.filter((s) => s.status === 'open')),
+      () => {}
+    );
+    const unsubT = subscribeTournaments(
+      activeSportId,
+      (items) => setLiveTournaments(items.filter((t) => t.status === 'live')),
+      () => {}
+    );
+    void refreshPlayers().finally(() => setLoading(false));
+    return () => {
+      unsub();
+      unsubT();
+    };
+  }, [activeSportId, refreshPlayers]);
+
+  const activeEvents = useMemo<ActiveEvent[]>(() => {
+    return [
+      ...openSessions.map((s) => ({
+        kind: 'session' as const,
+        id: s.id,
+        label: `Session: ${s.name || formatDateDDMMYYYY(s.date)}`,
+        session: s,
+      })),
+      ...liveTournaments.map((t) => ({
+        kind: 'tournament' as const,
+        id: t.id,
+        label: `Tournament: ${t.name}`,
+        tournament: t,
+      })),
+    ];
+  }, [openSessions, liveTournaments]);
+
+  useEffect(() => {
+    if (activeEvents.length === 0) {
+      setSelectedEventKey('');
+      return;
+    }
+    if (!activeEvents.some((e) => `${e.kind}:${e.id}` === selectedEventKey)) {
+      setSelectedEventKey(`${activeEvents[0].kind}:${activeEvents[0].id}`);
+    }
+  }, [activeEvents, selectedEventKey]);
+
+  const selectedEvent = useMemo(
+    () => activeEvents.find((e) => `${e.kind}:${e.id}` === selectedEventKey) ?? null,
+    [activeEvents, selectedEventKey]
+  );
+
+  useEffect(() => {
+    if (!selectedEvent) {
+      setSessionCheckins([]);
+      setTournamentEntries([]);
+      return;
+    }
+    if (selectedEvent.kind === 'session') {
+      setTournamentEntries([]);
+      return subscribeSessionCheckins(
+        activeSportId,
+        selectedEvent.id,
+        (items) => setSessionCheckins(items),
+        () => {}
+      );
+    }
+    setSessionCheckins([]);
+    return subscribeTournamentEntries(
+      activeSportId,
+      selectedEvent.id,
+      setTournamentEntries
+    );
+  }, [activeSportId, selectedEvent]);
+
+  const playerMap = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
+
+  const checkedInList = useMemo(() => {
+    if (!selectedEvent) return [];
+    if (selectedEvent.kind === 'session') {
+      return sessionCheckins.map((c) => ({
+        playerId: c.id,
+        name: playerMap.get(c.id)?.name ?? c.id,
+        status: c.status,
+      }));
+    }
+    return tournamentEntries.map((e) => ({
+      playerId: e.id,
+      name: playerMap.get(e.id)?.name ?? e.id,
+      status: e.status,
+    }));
+  }, [selectedEvent, sessionCheckins, tournamentEntries, playerMap]);
+
+  const checkedInIds = useMemo(
+    () => new Set(checkedInList.map((c) => c.playerId)),
+    [checkedInList]
+  );
+
+  // Registered players sorted alphabetically
+  const sortedRegisteredPlayers = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    const list = q
+      ? players.filter((p) => p.name.toLowerCase().includes(q) || p.phone.includes(q))
+      : players;
+    return [...list].sort((a, b) => a.name.localeCompare(b.name));
+  }, [players, searchText]);
+
+  const canAdmit = activeEvents.length > 0;
+
+  const admitToSelectedEvent = useCallback(
+    async (
+      player: { id: string; name: string; uid: string | null },
+      method: 'qr' | 'manual',
+      ticketRef: string | null
+    ) => {
+      if (!selectedEvent) return;
+      if (selectedEvent.kind === 'session') {
+        const outcome = await checkInPlayer(activeSportId, {
+          sessionId: selectedEvent.id,
+          playerId: player.id,
+          playerUid: player.uid,
+          method,
+          ticketRef,
+          roundsAllotted: selectedEvent.session.roundsPerPlayer,
+        });
+        triggerHaptic(16);
+        setFeedback({
+          kind: outcome.status === 'already_checked_in' ? 'info' : 'success',
+          text:
+            outcome.status === 'already_checked_in'
+              ? `${player.name} is already in this session.`
+              : `Admitted ${player.name} to ${selectedEvent.label}.`,
+        });
+      } else {
+        await enrollPlayerInTournament(activeSportId, selectedEvent.id, player.id);
+        triggerHaptic(16);
+        setFeedback({
+          kind: 'success',
+          text: `Admitted ${player.name} to ${selectedEvent.label}.`,
+        });
+      }
+    },
+    [activeSportId, selectedEvent]
+  );
+
+  const handleQrDecoded = useCallback(
+    async (rawPayload: string) => {
+      if (!selectedEvent) return;
+      const res = await defaultTicketResolver.resolve(rawPayload, {
+        sportId: activeSportId,
+        sessionId: selectedEvent.id,
+      });
+      if (!res.ok) {
+        triggerHaptic([30, 40, 30]);
+        setFeedback({ kind: 'error', text: res.reason });
+        return;
+      }
+      await admitToSelectedEvent(
+        { id: res.playerId, name: res.name, uid: res.uid },
+        'qr',
+        res.ticketRef
+      );
+      setQrOpen(false);
+      void refreshPlayers();
+    },
+    [activeSportId, admitToSelectedEvent, refreshPlayers, selectedEvent]
+  );
+
+  const handleWalkInSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!canAdmit) return;
+    setBusy(true);
+    try {
+      const { player } = await createOrGetWalkInPlayer(activeSportId, {
+        name: walkInName,
+        phone: walkInPhone,
+      });
+      await admitToSelectedEvent(player, 'manual', null);
+      setWalkInOpen(false);
+      setWalkInName('');
+      setWalkInPhone('+91');
+      await refreshPlayers();
+    } catch (err: unknown) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Invalid player details.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCsvSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedEvent || selectedEvent.kind !== 'session') return;
+    setBusy(true);
+    try {
+      const { imported, errors } = await importTicketsCsv(
+        activeSportId,
+        selectedEvent.id,
+        csvText
+      );
+      await refreshPlayers();
+      setCsvOpen(false);
+      setCsvText('');
+      setFeedback({
+        kind: errors.length > 0 ? 'info' : 'success',
+        text: `Imported ${imported} ticket(s)${errors.length > 0 ? ` (${errors.length} skipped)` : ''}.`,
+      });
+    } catch {
+      setFeedback({ kind: 'error', text: 'Failed to import CSV.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading) return <Skeleton className="h-44 w-full" />;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight">Players</h1>
+          {!canAdmit ? (
+            <p className="text-sm text-[var(--status-rejected-fg)]">
+              Players cannot be admitted: no active session or tournament.
+            </p>
+          ) : null}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <Button haptic disabled={!canAdmit} onClick={() => setQrOpen(true)}>
+            <QrCode className="h-4 w-4" aria-hidden="true" />
+            Scan QR
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={!canAdmit}
+            onClick={() => setWalkInOpen(true)}
+          >
+            <UserPlus className="h-4 w-4" aria-hidden="true" />
+            Check-in
+          </Button>
+          {selectedEvent?.kind === 'session' ? (
+            <Button variant="ghost" onClick={() => setCsvOpen(true)}>
+              <Upload className="h-4 w-4" aria-hidden="true" />
+              CSV
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Active Event Pills */}
+      {activeEvents.length > 0 ? (
+        <div className="space-y-1.5">
+          <h2 className="text-sm font-bold">Active Events</h2>
+          <p className="text-xs text-[var(--text-muted)]">
+            Select an active event to view or manage its admitted players.
+          </p>
+          <div
+            className="no-scrollbar flex flex-nowrap gap-2 overflow-x-auto snap-x snap-mandatory pb-1"
+            role="tablist"
+            aria-label="Active events"
+          >
+          {activeEvents.map((ev) => {
+            const key = `${ev.kind}:${ev.id}`;
+            const active = key === selectedEventKey;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSelectedEventKey(key)}
+                className={`min-h-10 shrink-0 snap-start whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-[var(--sport-accent)] bg-[var(--sport-accent)] text-[var(--sport-accent-fg)]'
+                    : 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)]'
+                }`}
+              >
+                {ev.label}
+              </button>
+            );
+          })}
+          </div>
+        </div>
+      ) : null}
+
+      {feedback ? (
+        <div
+          role="status"
+          className={`rounded-xl border px-3.5 py-2 text-sm font-medium ${
+            feedback.kind === 'error'
+              ? 'border-[var(--status-rejected-border)] bg-[var(--status-rejected-bg)] text-[var(--status-rejected-fg)]'
+              : feedback.kind === 'info'
+                ? 'border-[var(--status-waiting-border)] bg-[var(--status-waiting-bg)] text-[var(--status-waiting-fg)]'
+                : 'border-[var(--status-done-border)] bg-[var(--status-done-bg)] text-[var(--status-done-fg)]'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      ) : null}
+
+      {/* Section 1: Checked-in Players (filtered by selected event pill, in check-in order) */}
+      {selectedEvent ? (
+        <Card>
+          <CardHeader>
+            <h2 className="text-base font-bold">
+              {selectedEvent.label} — Checked-in Players ({checkedInList.length})
+            </h2>
+          </CardHeader>
+          <CardContent>
+            {checkedInList.length === 0 ? (
+              <p className="text-sm text-[var(--text-muted)]">
+                No players checked in for this event yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-[var(--border)]">
+                {checkedInList.map((item, idx) => (
+                  <div
+                    key={item.playerId}
+                    className="flex items-center justify-between gap-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <span className="mr-2 text-xs font-bold text-[var(--text-muted)]">
+                        #{idx + 1}
+                      </span>
+                      <span className="font-semibold">{item.name}</span>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      onClick={() =>
+                        setRemoveTarget({
+                          targetType:
+                            selectedEvent.kind === 'session'
+                              ? 'session_checkin'
+                              : 'tournament_entry',
+                          eventId: selectedEvent.id,
+                          playerId: item.playerId,
+                          name: item.name,
+                        })
+                      }
+                      aria-label={`Remove ${item.name} from event`}
+                    >
+                      <Trash2
+                        className="h-4 w-4 text-[var(--status-rejected-fg)]"
+                        aria-hidden="true"
+                      />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {/* Section 2: Registered Players (Alphabetical) */}
+      <div className="relative">
+        <Search
+          className="pointer-events-none absolute top-3.5 left-3.5 h-5 w-5 text-[var(--text-muted)]"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+          placeholder="Search registered players by name or phone..."
+          className="min-h-12 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] pr-3 pl-10 text-sm focus:outline-2 focus:outline-[var(--sport-accent)]"
+        />
+      </div>
+
+      {sortedRegisteredPlayers.length === 0 ? (
+        <StateView
+          kind="empty"
+          title="No registered players"
+          description="Players appear here when added via Check-in, QR Scan, CSV import, or self-registration."
+        />
+      ) : (
+        <Card>
+          <CardHeader>
+            <h2 className="text-base font-bold">
+              Registered Players ({sortedRegisteredPlayers.length})
+            </h2>
+          </CardHeader>
+          <CardContent className="divide-y divide-[var(--border)]">
+            {sortedRegisteredPlayers.map((p) => {
+              const isCheckedIn = checkedInIds.has(p.id);
+              return (
+                <div key={p.id} className="flex items-center justify-between gap-3 py-2.5">
+                  <div className="min-w-0">
+                    <div className="truncate font-semibold">{p.name}</div>
+                    <div className="text-xs text-[var(--text-muted)]">
+                      ••••{p.phone.slice(-4)} · {p.source} · {p.uid ? 'Linked' : 'Unlinked'}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {canAdmit ? (
+                      isCheckedIn ? (
+                        <StatusChip status="done" label="Admitted" />
+                      ) : (
+                        <Button
+                          size="md"
+                          haptic
+                          disabled={busy}
+                          onClick={() => admitToSelectedEvent(p, 'manual', null)}
+                        >
+                          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                          Admit
+                        </Button>
+                      )
+                    ) : null}
+                    <Button
+                      variant="ghost"
+                      onClick={() =>
+                        setRemoveTarget({
+                          targetType: 'registered_player',
+                          playerId: p.id,
+                          name: p.name,
+                        })
+                      }
+                      aria-label={`Remove registered player ${p.name}`}
+                    >
+                      <Trash2
+                        className="h-4 w-4 text-[var(--status-rejected-fg)]"
+                        aria-hidden="true"
+                      />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Lazy QR Scanner Sheet */}
+      <BottomSheet open={qrOpen} onClose={() => setQrOpen(false)} title="Scan Booking QR">
+        <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+          <LazyQrScannerView
+            onScan={handleQrDecoded}
+            onManualFallback={() => setQrOpen(false)}
+          />
+        </Suspense>
+      </BottomSheet>
+
+      {/* Check-in Quick-Add Sheet */}
+      <BottomSheet
+        open={walkInOpen}
+        onClose={() => setWalkInOpen(false)}
+        title="Check-in Player"
+      >
+        <form onSubmit={handleWalkInSubmit} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-sm font-medium" htmlFor="walkin-name">
+              Player name
+            </label>
+            <input
+              id="walkin-name"
+              type="text"
+              required
+              maxLength={80}
+              value={walkInName}
+              onChange={(e) => setWalkInName(e.target.value)}
+              className="min-h-12 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium" htmlFor="walkin-phone">
+              Phone (with country code)
+            </label>
+            <input
+              id="walkin-phone"
+              type="tel"
+              required
+              value={walkInPhone}
+              onChange={(e) => setWalkInPhone(e.target.value)}
+              placeholder="+919876543210"
+              className="min-h-12 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setWalkInOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" haptic disabled={busy}>
+              Add &amp; Admit
+            </Button>
+          </div>
+        </form>
+      </BottomSheet>
+
+      {/* CSV Ticket Import Sheet */}
+      <BottomSheet
+        open={csvOpen}
+        onClose={() => setCsvOpen(false)}
+        title="Import Tickets (CSV)"
+      >
+        <form onSubmit={handleCsvSubmit} className="space-y-4">
+          <p className="text-xs text-[var(--text-muted)]">
+            Paste rows as <code>ticketRef,name,phone</code> (max 500 rows).
+          </p>
+          <textarea
+            rows={5}
+            required
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+            placeholder={'MMP-101,Asha Rao,+919876543210\nMMP-102,Vikram Patel,+919876543211'}
+            className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] p-3 font-mono text-xs"
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setCsvOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              Import Tickets
+            </Button>
+          </div>
+        </form>
+      </BottomSheet>
+
+      {/* Remove Confirmation Dialog */}
+      <BottomSheet
+        open={Boolean(removeTarget)}
+        onClose={() => setRemoveTarget(null)}
+        title={
+          removeTarget?.targetType === 'registered_player'
+            ? 'Remove Registered Player?'
+            : 'Remove Player from Event?'
+        }
+      >
+        <p className="text-sm text-[var(--text-muted)]">
+          Are you sure you want to remove <strong>{removeTarget?.name}</strong>?
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setRemoveTarget(null)}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            onClick={async () => {
+              if (!removeTarget) return;
+              const fn = httpsCallable(functions, 'adminRemoveFromEvent');
+              await fn({
+                sportId: activeSportId,
+                targetType: removeTarget.targetType,
+                eventId: removeTarget.eventId,
+                playerId: removeTarget.playerId,
+              });
+              if (removeTarget.targetType === 'registered_player') {
+                await refreshPlayers();
+              }
+              setRemoveTarget(null);
+            }}
+          >
+            Remove
+          </Button>
+        </div>
+      </BottomSheet>
+    </div>
+  );
+}

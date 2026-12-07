@@ -1,0 +1,307 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function memberPath(sportId, uid) {
+      return /databases/$(database)/documents/sports/$(sportId)/members/$(uid);
+    }
+
+    function isActiveMember(sportId) {
+      return isSignedIn()
+        && exists(memberPath(sportId, request.auth.uid))
+        && get(memberPath(sportId, request.auth.uid)).data.status == 'active';
+    }
+
+    function isSportAdmin(sportId) {
+      return isActiveMember(sportId)
+        && get(memberPath(sportId, request.auth.uid)).data.role == 'admin';
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNullableString(val, minLen, maxLen) {
+      return val == null || isValidString(val, minLen, maxLen);
+    }
+
+    function sessionDoc(sportId, sessionId) {
+      return get(/databases/$(database)/documents/sports/$(sportId)/sessions/$(sessionId));
+    }
+
+    function isSessionOpen(sportId, sessionId) {
+      return exists(/databases/$(database)/documents/sports/$(sportId)/sessions/$(sessionId))
+        && sessionDoc(sportId, sessionId).data.status == 'open';
+    }
+
+    // Global user identity: users/{uid}
+    match /users/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, create, delete: if false;
+      allow update: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt'])
+        && isValidString(request.resource.data.name, 1, 80)
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // Collection-group read access for a player's own check-ins (strictly sport-scoped)
+    match /{path=**}/checkins/{playerId} {
+      allow read: if isSignedIn()
+        && resource.data.sportId is string
+        && isActiveMember(resource.data.sportId)
+        && (resource.data.playerUid == request.auth.uid || isSportAdmin(resource.data.sportId));
+    }
+
+    // Collection-group read access for a player's own tournament entries (strictly sport-scoped)
+    match /{path=**}/entries/{playerId} {
+      allow read: if isSignedIn()
+        && resource.data.sportId is string
+        && isActiveMember(resource.data.sportId)
+        && (resource.data.playerUid == request.auth.uid || isSportAdmin(resource.data.sportId));
+    }
+
+    // Sport-scoped data: sports/{sportId}/...
+    match /sports/{sportId} {
+      allow get: if isActiveMember(sportId);
+      allow list, write: if false;
+
+      // Memberships & roles (written ONLY by Cloud Functions / seed)
+      match /members/{uid} {
+        allow get: if isSignedIn() && (request.auth.uid == uid || isSportAdmin(sportId));
+        allow list: if isSportAdmin(sportId);
+        allow write: if false;
+      }
+
+      // Players: sports/{sportId}/players/{playerId} (playerId = normalized phone digits)
+      match /players/{playerId} {
+        allow read: if isSportAdmin(sportId)
+          || (isActiveMember(sportId) && resource.data.uid == request.auth.uid);
+
+        allow create: if isSportAdmin(sportId)
+          && playerId.matches('^[1-9][0-9]{7,14}$')
+          && request.resource.data.keys().hasOnly(['name', 'phone', 'uid', 'source', 'createdAt', 'updatedAt'])
+          && isValidString(request.resource.data.name, 1, 80)
+          && isValidString(request.resource.data.phone, 9, 16)
+          && isNullableString(request.resource.data.uid, 1, 128)
+          && request.resource.data.source in ['walk-in', 'ticket', 'self']
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+
+        allow update: if isSportAdmin(sportId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt'])
+          && isValidString(request.resource.data.name, 1, 80)
+          && request.resource.data.updatedAt == request.time;
+
+        allow delete: if false;
+      }
+
+      // Imported tickets for QR check-in: sports/{sportId}/tickets/{ticketRef}
+      match /tickets/{ticketRef} {
+        allow read: if isSportAdmin(sportId);
+        allow create, update: if isSportAdmin(sportId)
+          && ticketRef.matches('^[A-Za-z0-9_-]{3,64}$')
+          && request.resource.data.keys().hasOnly([
+            'sessionId', 'playerId', 'name', 'phone', 'createdAt', 'updatedAt'
+          ])
+          && isValidString(request.resource.data.sessionId, 1, 128)
+          && request.resource.data.playerId.matches('^[1-9][0-9]{7,14}$')
+          && isValidString(request.resource.data.name, 1, 80)
+          && isValidString(request.resource.data.phone, 9, 16)
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      // Training sessions: sports/{sportId}/sessions/{sessionId}
+      match /sessions/{sessionId} {
+        allow read: if isActiveMember(sportId);
+
+        allow create: if isSportAdmin(sportId)
+          && request.resource.data.keys().hasOnly([
+            'name', 'date', 'startTime', 'endTime', 'roundsPerPlayer', 'notes', 'status', 'createdAt', 'updatedAt'
+          ])
+          && isValidString(request.resource.data.name, 1, 80)
+          && request.resource.data.date is string
+          && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.startTime is string
+          && request.resource.data.startTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          && request.resource.data.endTime is string
+          && request.resource.data.endTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          && request.resource.data.endTime > request.resource.data.startTime
+          && request.resource.data.roundsPerPlayer is int
+          && request.resource.data.roundsPerPlayer >= 1
+          && request.resource.data.roundsPerPlayer <= 100
+          && isValidString(request.resource.data.notes, 0, 500)
+          && request.resource.data.status in ['scheduled', 'open']
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+
+        allow update: if isSportAdmin(sportId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'date', 'startTime', 'endTime', 'roundsPerPlayer', 'notes', 'status', 'updatedAt'
+          ])
+          && (!request.resource.data.keys().hasAny(['name']) || isValidString(request.resource.data.name, 1, 80))
+          && request.resource.data.date is string
+          && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.startTime is string
+          && request.resource.data.startTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          && request.resource.data.endTime is string
+          && request.resource.data.endTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          && request.resource.data.endTime > request.resource.data.startTime
+          && request.resource.data.roundsPerPlayer is int
+          && request.resource.data.roundsPerPlayer >= 1
+          && request.resource.data.roundsPerPlayer <= 100
+          && isValidString(request.resource.data.notes, 0, 500)
+          && request.resource.data.status in ['scheduled', 'open', 'closed', 'cancelled']
+          && request.resource.data.updatedAt == request.time;
+
+        allow delete: if false;
+
+        // Check-ins: sports/{sportId}/sessions/{sessionId}/checkins/{playerId}
+        // Derived fields (roundsPlayed, roundsRemaining, status transitions) are written ONLY by Functions.
+        match /checkins/{playerId} {
+          allow read: if isSportAdmin(sportId)
+            || (isActiveMember(sportId) && resource.data.playerUid == request.auth.uid);
+
+          allow create: if isSportAdmin(sportId)
+            && isSessionOpen(sportId, sessionId)
+            && playerId.matches('^[1-9][0-9]{7,14}$')
+            && request.resource.data.keys().hasOnly([
+              'sportId', 'sessionId', 'playerUid', 'method', 'ticketRef', 'status', 'roundsAllotted', 'createdAt', 'updatedAt'
+            ])
+            && request.resource.data.sportId == sportId
+            && request.resource.data.sessionId == sessionId
+            && isNullableString(request.resource.data.playerUid, 1, 128)
+            && request.resource.data.method in ['qr', 'manual']
+            && isNullableString(request.resource.data.ticketRef, 1, 128)
+            && request.resource.data.status == 'waiting'
+            && request.resource.data.roundsAllotted is int
+            && request.resource.data.roundsAllotted >= 1
+            && request.resource.data.roundsAllotted <= 100
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+
+          allow update, delete: if false;
+
+          // Append-only round event log
+          match /events/{eventId} {
+            allow read: if isSportAdmin(sportId)
+              || (isActiveMember(sportId)
+                && get(/databases/$(database)/documents/sports/$(sportId)/sessions/$(sessionId)/checkins/$(playerId)).data.playerUid == request.auth.uid);
+
+            allow create: if isSportAdmin(sportId)
+              && isSessionOpen(sportId, sessionId)
+              && isValidString(eventId, 8, 64)
+              && request.resource.data.keys().hasOnly([
+                'type', 'delta', 'reason', 'by', 'clientTs', 'createdAt', 'updatedAt'
+              ])
+              && request.resource.data.type in ['round_played', 'round_undone', 'adjustment', 'stage', 'unstage']
+              && (request.resource.data.delta == null
+                || (request.resource.data.delta is int && request.resource.data.delta >= -50 && request.resource.data.delta <= 50))
+              && isNullableString(request.resource.data.reason, 0, 200)
+              && request.resource.data.by == request.auth.uid
+              && request.resource.data.clientTs is int
+              && request.resource.data.createdAt == request.time
+              && request.resource.data.updatedAt == request.time;
+
+            allow update, delete: if false;
+          }
+        }
+      }
+
+      // Tournaments: sports/{sportId}/tournaments/{tournamentId}
+      match /tournaments/{tournamentId} {
+        allow read: if isActiveMember(sportId);
+
+        allow create: if isSportAdmin(sportId)
+          && request.resource.data.keys().hasOnly([
+            'name', 'startDate', 'endDate', 'totalRoundsPerDay', 'status', 'createdAt', 'updatedAt'
+          ])
+          && isValidString(request.resource.data.name, 1, 80)
+          && request.resource.data.startDate is string
+          && request.resource.data.endDate is string
+          && request.resource.data.totalRoundsPerDay is int
+          && request.resource.data.totalRoundsPerDay >= 1
+          && request.resource.data.totalRoundsPerDay <= 100
+          && request.resource.data.status in ['scheduled', 'live']
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+
+        allow update: if isSportAdmin(sportId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'startDate', 'endDate', 'totalRoundsPerDay', 'status', 'updatedAt'
+          ])
+          && isValidString(request.resource.data.name, 1, 80)
+          && request.resource.data.status in ['scheduled', 'live', 'closed', 'cancelled']
+          && request.resource.data.updatedAt == request.time;
+
+        allow delete: if false;
+
+        match /tiers/{tierId} {
+          allow read: if isActiveMember(sportId);
+          allow create, update: if isSportAdmin(sportId)
+            && request.resource.data.keys().hasOnly(['orderIndex', 'name', 'ruleText', 'createdAt', 'updatedAt'])
+            && request.resource.data.orderIndex is int
+            && request.resource.data.orderIndex >= 0
+            && request.resource.data.orderIndex <= 50
+            && isValidString(request.resource.data.name, 1, 60)
+            && isValidString(request.resource.data.ruleText, 1, 240)
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if false;
+        }
+
+        // Entries: derived fields (currentTierId, status) written ONLY by Functions
+        match /entries/{playerId} {
+          allow read: if isSportAdmin(sportId)
+            || (isActiveMember(sportId) && resource.data.playerUid == request.auth.uid);
+          allow write: if false;
+
+          match /days/{dateKey} {
+            allow read: if isSportAdmin(sportId)
+              || (isActiveMember(sportId)
+                && get(/databases/$(database)/documents/sports/$(sportId)/tournaments/$(tournamentId)/entries/$(playerId)).data.playerUid == request.auth.uid);
+            allow write: if false;
+          }
+
+          match /attempts/{attemptId} {
+            allow read: if isSportAdmin(sportId)
+              || (isActiveMember(sportId)
+                && get(/databases/$(database)/documents/sports/$(sportId)/tournaments/$(tournamentId)/entries/$(playerId)).data.playerUid == request.auth.uid);
+
+            allow create: if isSportAdmin(sportId)
+              && isValidString(attemptId, 8, 64)
+              && request.resource.data.keys().hasOnly([
+                'tierId', 'date', 'result', 'by', 'createdAt', 'updatedAt'
+              ])
+              && isValidString(request.resource.data.tierId, 1, 64)
+              && request.resource.data.date is string
+              && request.resource.data.result in ['pass', 'fail', 'attempt_undo', 'stage', 'unstage']
+              && request.resource.data.by == request.auth.uid
+              && request.resource.data.createdAt == request.time
+              && request.resource.data.updatedAt == request.time;
+
+            allow update, delete: if false;
+          }
+        }
+      }
+    }
+
+    // Append-only audit log: auditLog/{id}
+    match /auditLog/{id} {
+      allow read: if isSignedIn()
+        && resource.data.sportId is string
+        && isSportAdmin(resource.data.sportId);
+      allow write: if false;
+    }
+  }
+}
