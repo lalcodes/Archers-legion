@@ -48,3 +48,18 @@ npm run test:p1
 ```
 
 `npm run test:p2`, `npm run test:p3`, and `npm run test:functions` also start the required emulators. `npm run test:p2b` and `npx vitest run tests/p5` are emulator-independent. `npm test` runs all discovered suites and therefore requires the Firebase emulators to be running.
+
+## Production deployment
+
+The Firebase `prod` alias targets `archers-legion-prod`. The production Firestore database is in Mumbai (`asia-south1`); callable Functions and Firestore triggers, plus the web callable client, use `asia-east2`, the nearest supported Functions region for that database. Before deployment, create `.env.production.local` from `.env.production.example` and fill it with the production Firebase Web App configuration and App Check reCAPTCHA v3 site key. This ignored file is used only for production builds; keep `.env` pointed at the development emulator so `npm run dev` stays local.
+
+`npm run build:web:production` validates that all production values are present, emulators are disabled, and the web bundle targets the `prod` alias. Hosting runs this guarded build automatically before publishing. To deploy the complete backend and web app, create/configure the production Auth and Firestore resources first, then run:
+
+```powershell
+firebase login
+npm run build
+firebase deploy --only functions,firestore:rules,firestore:indexes --project prod
+firebase deploy --only hosting --project prod
+```
+
+Cloud Functions deployment requires the Firebase Blaze plan. Configure Phone Auth billing/SMS policy and App Check in the Firebase Console before production use. Verify the hosting domain is in Firebase Auth's authorized domains. Never seed production without confirming the target project and credentials; the seed script can reset an existing admin password.

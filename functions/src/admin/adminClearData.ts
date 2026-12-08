@@ -1,7 +1,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { z } from 'zod';
 import { SportIdSchema } from '@archers-legion/shared';
-import { db } from '../lib/firebase';
+import { db, FUNCTIONS_REGION } from '../lib/firebase';
 import { requireAuth, requireSportAdmin } from '../lib/auth';
 import { writeAuditLog } from '../lib/audit';
 
@@ -12,6 +12,7 @@ const ClearDataInputSchema = z.object({
 
 export const adminClearData = onCall(
   {
+    region: FUNCTIONS_REGION,
     enforceAppCheck: process.env.FUNCTIONS_EMULATOR !== 'true',
     maxInstances: 5,
   },

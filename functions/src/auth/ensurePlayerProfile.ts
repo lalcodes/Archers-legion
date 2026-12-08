@@ -3,7 +3,7 @@ import {
   EnsurePlayerProfileInputSchema,
   normalizePhone,
 } from '@archers-legion/shared';
-import { db, FieldValue } from '../lib/firebase';
+import { db, FieldValue, FUNCTIONS_REGION } from '../lib/firebase';
 import { requireAuth } from '../lib/auth';
 import { writeAuditLog } from '../lib/audit';
 
@@ -20,6 +20,7 @@ import { writeAuditLog } from '../lib/audit';
  */
 export const ensurePlayerProfile = onCall(
   {
+    region: FUNCTIONS_REGION,
     enforceAppCheck: process.env.FUNCTIONS_EMULATOR !== 'true',
     maxInstances: 20,
   },

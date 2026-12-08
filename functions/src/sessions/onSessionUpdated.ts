@@ -1,13 +1,16 @@
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { evaluateRoundEvents, RoundEventType } from '@archers-legion/shared';
-import { db, FieldValue } from '../lib/firebase';
+import { db, FieldValue, FUNCTIONS_REGION } from '../lib/firebase';
 
 /**
  * When `roundsPerPlayer` is edited on a session, recomputes `roundsAllotted`,
  * `roundsRemaining`, and `status` for all already checked-in players.
  */
 export const onSessionUpdated = onDocumentUpdated(
-  'sports/{sportId}/sessions/{sessionId}',
+  {
+    document: 'sports/{sportId}/sessions/{sessionId}',
+    region: FUNCTIONS_REGION,
+  },
   async (event) => {
     const before = event.data?.before.data();
     const after = event.data?.after.data();

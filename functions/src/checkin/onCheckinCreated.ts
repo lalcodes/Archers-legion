@@ -1,5 +1,5 @@
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
-import { db, FieldValue } from '../lib/firebase';
+import { db, FieldValue, FUNCTIONS_REGION } from '../lib/firebase';
 import { writeAuditLog } from '../lib/audit';
 
 /**
@@ -8,7 +8,10 @@ import { writeAuditLog } from '../lib/audit';
  * writes an append-only audit log entry.
  */
 export const onCheckinCreated = onDocumentCreated(
-  'sports/{sportId}/sessions/{sessionId}/checkins/{playerId}',
+  {
+    document: 'sports/{sportId}/sessions/{sessionId}/checkins/{playerId}',
+    region: FUNCTIONS_REGION,
+  },
   async (event) => {
     const snap = event.data;
     if (!snap) return;

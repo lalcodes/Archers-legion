@@ -40,7 +40,7 @@ Typical data flow: the web app authenticates with Firebase Auth, reads the activ
 
 ## Known repository observations
 
-- `.env` exists locally and is ignored by Git, but currently contains the documented default seed password. Replace it with a unique local value and never use that default in a deployed project.
+- `.env` is local and ignored by Git. Do not inspect, print, or commit its values; seed passwords must be unique and at least 12 characters.
 - No `AGENTS.md`, `GEMINI.md`, `.agent`, or `.agents` project notes were present when this guide was created.
 - The package manifests use semver ranges and the lockfile pins installed versions. CI runs `npm audit --audit-level=high`; verify dependency freshness/security through that workflow rather than assuming a version is outdated from its number alone.
 - `apps/web/dist`, `functions/lib`, and `packages/shared/dist` are generated build outputs; do not edit them by hand.

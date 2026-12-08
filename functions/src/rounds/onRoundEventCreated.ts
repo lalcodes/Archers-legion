@@ -1,6 +1,6 @@
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { evaluateRoundEvents, RoundEventType } from '@archers-legion/shared';
-import { db, FieldValue } from '../lib/firebase';
+import { db, FieldValue, FUNCTIONS_REGION } from '../lib/firebase';
 import { writeAuditLog } from '../lib/audit';
 
 /**
@@ -9,7 +9,10 @@ import { writeAuditLog } from '../lib/audit';
  * marks invalid events `rejected: true`, and writes an audit log entry.
  */
 export const onRoundEventCreated = onDocumentCreated(
-  'sports/{sportId}/sessions/{sessionId}/checkins/{playerId}/events/{eventId}',
+  {
+    document: 'sports/{sportId}/sessions/{sessionId}/checkins/{playerId}/events/{eventId}',
+    region: FUNCTIONS_REGION,
+  },
   async (event) => {
     const snap = event.data;
     if (!snap) return;

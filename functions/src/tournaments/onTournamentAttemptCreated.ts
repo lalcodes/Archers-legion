@@ -4,11 +4,14 @@ import {
   calculateTournamentAttemptCounts,
   evaluateTournamentAttempts,
 } from '@archers-legion/shared';
-import { db, FieldValue } from '../lib/firebase';
+import { db, FieldValue, FUNCTIONS_REGION } from '../lib/firebase';
 import { writeAuditLog } from '../lib/audit';
 
 export const onTournamentAttemptCreated = onDocumentCreated(
-  'sports/{sportId}/tournaments/{tournamentId}/entries/{playerId}/attempts/{attemptId}',
+  {
+    document: 'sports/{sportId}/tournaments/{tournamentId}/entries/{playerId}/attempts/{attemptId}',
+    region: FUNCTIONS_REGION,
+  },
   async (event) => {
     const snap = event.data;
     if (!snap) return;

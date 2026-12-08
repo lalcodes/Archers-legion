@@ -10,6 +10,7 @@ import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
 import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 
 const useEmulators = import.meta.env.VITE_USE_EMULATORS === 'true';
+const functionsRegion = 'asia-east2';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || (useEmulators ? 'demo-api-key' : ''),
@@ -62,7 +63,7 @@ export const clearLegacyFirestoreCache = clearIndexedDbPersistence(db).catch((er
   console.warn('Could not clear legacy Firestore cache:', error);
 });
 
-export const functions = getFunctions(app);
+export const functions = getFunctions(app, functionsRegion);
 
 if (useEmulators) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
