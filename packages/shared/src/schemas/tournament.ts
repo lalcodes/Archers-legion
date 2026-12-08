@@ -30,8 +30,7 @@ export type AttemptResult = z.infer<typeof AttemptResultSchema>;
 export const CreateTournamentInputSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
-    startDate: DateStringSchema,
-    endDate: DateStringSchema,
+    date: DateStringSchema,
     totalRoundsPerDay: z.number().int().min(1).max(100),
     tiers: z
       .array(
@@ -42,10 +41,6 @@ export const CreateTournamentInputSchema = z
       )
       .min(1)
       .max(20),
-  })
-  .refine((v) => v.endDate >= v.startDate, {
-    message: 'End date must be on or after start date',
-    path: ['endDate'],
   })
   .refine((v) => v.tiers.length <= v.totalRoundsPerDay, {
     message: 'Number of challenges cannot exceed rounds per player.',
@@ -63,10 +58,10 @@ export interface TournamentTier {
 export interface TournamentRecord {
   id: string;
   name: string;
-  startDate: string;
-  endDate: string;
+  date: string;
   totalRoundsPerDay: number;
   status: TournamentStatus;
+  createdAt?: unknown;
 }
 
 export interface TournamentEntryRecord {

@@ -116,6 +116,110 @@ h1, h2, h3, h4 {
   display: none;
 }
 
+.floor-action-row {
+  container-type: inline-size;
+  container-name: floor-actions;
+  display: flex;
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  gap: 0.25rem;
+  overflow: hidden;
+}
+
+.floor-action {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.65rem;
+  padding: 0.2rem 0.35rem;
+  font-size: 0.7rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.floor-action-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container floor-actions (max-width: 400px) {
+  .floor-action-row {
+    gap: 0;
+  }
+
+  .floor-action-optional {
+    flex: 0 0 44px;
+    width: 44px;
+    padding: 0;
+  }
+
+  .floor-action-optional-label {
+    display: none;
+  }
+
+  .floor-action-required {
+    padding-inline: 0.15rem;
+    font-size: 0.625rem;
+  }
+}
+
+.challenge-checkpoint-viewport {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.challenge-checkpoint-viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.challenge-checkpoint-track {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+}
+
+.challenge-checkpoint-track::before {
+  position: absolute;
+  z-index: 0;
+  top: var(--checkpoint-center);
+  right: var(--checkpoint-inset);
+  left: var(--checkpoint-inset);
+  height: 2px;
+  background: var(--border-strong);
+  content: "";
+}
+
+.challenge-checkpoint {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+}
+
+@media (min-width: 768px) {
+  .challenge-checkpoint-viewport--five-mobile {
+    overflow-x: visible;
+  }
+
+  .challenge-checkpoint-track--five-mobile {
+    width: 100% !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

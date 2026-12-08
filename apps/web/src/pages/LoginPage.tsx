@@ -2,13 +2,12 @@ import { useState, type FormEvent } from 'react';
 import type { ConfirmationResult } from 'firebase/auth';
 import { Phone, ShieldCheck, KeyRound } from 'lucide-react';
 import { useAuth } from '../lib/auth';
-import { useSportProfile } from '../modules/SportProfileContext';
-import { ThemeToggle } from '../lib/theme';
 import { Card, CardContent, CardHeader } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
+import { useTransientFeedback } from '../components/ui/useTransientFeedback';
+import { GlobalHeaderActions } from '../components/layout/GlobalHeaderActions';
 
 export function LoginPage() {
-  const { activeModule } = useSportProfile();
   const {
     signInAdmin,
     sendAdminPasswordReset,
@@ -18,11 +17,12 @@ export function LoginPage() {
 
   const [mode, setMode] = useState<'player' | 'admin'>('player');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [notice, setNotice] = useTransientFeedback<{ kind: 'message' | 'error'; text: string }>();
 
   // Player OTP state
   const [phone, setPhone] = useState('+91');
+  const localPhoneDigits = phone.startsWith('+91') ? phone.slice(3).replace(/\D/g, '') : '';
+  const validIndianMobile = /^[6-9]\d{9}$/.test(localPhoneDigits);
   const [playerName, setPlayerName] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [confirmation, setConfirmation] = useState<ConfirmationResult | null>(null);
@@ -34,14 +34,13 @@ export function LoginPage() {
   const handleSendOtp = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    setErrorMsg(null);
-    setMessage(null);
+    setNotice(null);
     try {
-      const conf = await startPhoneOtp(phone.trim(), 'recaptcha-container');
+      const conf = await startPhoneOtp(`+91${localPhoneDigits}`, 'recaptcha-container');
       setConfirmation(conf);
-      setMessage('Verification code sent. Enter the 6-digit OTP.');
+      setNotice({ kind: 'message', text: 'Verification code sent. Enter the 6-digit OTP.' });
     } catch {
-      setErrorMsg('Could not send verification code. Check the phone number format (e.g. +919876543210).');
+      setNotice({ kind: 'error', text: 'Could not send verification code. Check the phone number format (e.g. +919876543210).' });
     } finally {
       setBusy(false);
     }
@@ -51,11 +50,11 @@ export function LoginPage() {
     e.preventDefault();
     if (!confirmation) return;
     setBusy(true);
-    setErrorMsg(null);
+    setNotice(null);
     try {
       await confirmPhoneOtp(confirmation, otpCode, playerName);
     } catch {
-      setErrorMsg('Invalid or expired verification code.');
+      setNotice({ kind: 'error', text: 'Invalid or expired verification code.' });
     } finally {
       setBusy(false);
     }
@@ -64,12 +63,11 @@ export function LoginPage() {
   const handleAdminSignIn = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    setErrorMsg(null);
-    setMessage(null);
+    setNotice(null);
     try {
       await signInAdmin(email, password);
     } catch {
-      setErrorMsg('Invalid email or password.');
+      setNotice({ kind: 'error', text: 'Invalid email or password.' });
     } finally {
       setBusy(false);
     }
@@ -77,35 +75,30 @@ export function LoginPage() {
 
   const handlePasswordReset = async () => {
     if (!email.trim()) {
-      setErrorMsg('Enter your admin email first to reset the password.');
+      setNotice({ kind: 'error', text: 'Enter your admin email first to reset the password.' });
       return;
     }
     setBusy(true);
-    setErrorMsg(null);
+    setNotice(null);
     try {
       await sendAdminPasswordReset(email);
-      setMessage('If an admin account exists for that email, a reset link was sent.');
+      setNotice({ kind: 'message', text: 'If an admin account exists for that email, a reset link was sent.' });
     } catch {
-      setErrorMsg('Unable to send password reset email.');
+      setNotice({ kind: 'error', text: 'Unable to send password reset email.' });
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="flex min-h-[100dvh] flex-col bg-[var(--bg)] px-4 py-6">
-      <div className="mx-auto flex w-full max-w-md items-center justify-between">
-        <span
-          className="text-lg font-bold tracking-tight"
-          style={{ color: activeModule.base.config.accentColor }}
-        >
-          {activeModule.base.config.displayName}
-        </span>
-        <ThemeToggle />
+    <div className="min-h-[100dvh] bg-[var(--bg)] px-4 pb-6 pt-6">
+      <div className="mx-auto flex w-full max-w-md justify-end">
+        <GlobalHeaderActions />
       </div>
 
-      <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-6">
-        <Card>
+      <div className="mx-auto flex w-full max-w-md flex-col items-center pt-12 sm:pt-16">
+        <span aria-hidden="true" className="mb-10 h-32 w-32 shrink-0 bg-[var(--sport-accent)] sm:mb-12 sm:h-36 sm:w-36" style={{ WebkitMaskImage: 'url(/icons/logo.svg)', maskImage: 'url(/icons/logo.svg)', WebkitMaskSize: 'contain', maskSize: 'contain', WebkitMaskRepeat: 'no-repeat', maskRepeat: 'no-repeat', WebkitMaskPosition: 'center', maskPosition: 'center' }} />
+        <Card className="min-h-[28rem] w-full overflow-hidden transition-[height] duration-200 ease-out">
           <CardHeader className="flex-col items-stretch gap-3">
             <h1 className="text-xl font-bold">Sign in</h1>
             <div className="grid grid-cols-2 gap-2 rounded-xl bg-[var(--surface-muted)] p-1">
@@ -113,8 +106,7 @@ export function LoginPage() {
                 type="button"
                 onClick={() => {
                   setMode('player');
-                  setErrorMsg(null);
-                  setMessage(null);
+                  setNotice(null);
                 }}
                 className={`flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors ${
                   mode === 'player'
@@ -129,8 +121,7 @@ export function LoginPage() {
                 type="button"
                 onClick={() => {
                   setMode('admin');
-                  setErrorMsg(null);
-                  setMessage(null);
+                  setNotice(null);
                 }}
                 className={`flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors ${
                   mode === 'admin'
@@ -145,21 +136,21 @@ export function LoginPage() {
           </CardHeader>
 
           <CardContent className="space-y-4">
-            {errorMsg ? (
+            {notice?.kind === 'error' ? (
               <div
                 role="alert"
                 className="rounded-xl border border-[var(--status-rejected-border)] bg-[var(--status-rejected-bg)] px-3.5 py-2.5 text-sm font-medium text-[var(--status-rejected-fg)]"
               >
-                {errorMsg}
+                {notice.text}
               </div>
             ) : null}
 
-            {message ? (
+            {notice?.kind === 'message' ? (
               <div
                 role="status"
                 className="rounded-xl border border-[var(--status-done-border)] bg-[var(--status-done-bg)] px-3.5 py-2.5 text-sm font-medium text-[var(--status-done-fg)]"
               >
-                {message}
+                {notice.text}
               </div>
             ) : null}
 
@@ -175,8 +166,12 @@ export function LoginPage() {
                       type="tel"
                       required
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, '');
+                        setPhone(`+91${digits.startsWith('91') ? digits.slice(2, 12) : digits.slice(0, 10)}`);
+                      }}
                       placeholder="+919876543210"
+                      inputMode="tel"
                       className="min-h-12 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-base focus:outline-2 focus:outline-[var(--sport-accent)]"
                     />
                   </div>
@@ -195,7 +190,7 @@ export function LoginPage() {
                     />
                   </div>
                   <div id="recaptcha-container" />
-                  <Button type="submit" size="lg" className="w-full" disabled={busy}>
+                  <Button type="submit" size="lg" className="w-full" disabled={busy || !validIndianMobile}>
                     {busy ? 'Sending code...' : 'Send OTP'}
                   </Button>
                 </form>

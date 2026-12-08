@@ -45,10 +45,11 @@ export function App() {
   const { user, role, loading, signOutAndClear } = useAuth();
   const online = useOnlineStatus();
   const { canInstall, promptInstall } = usePwaInstall();
-  const [adminTab, setAdminTab] = useState('sessions');
+  const [adminTab, setAdminTab] = useState('floor');
   const [floorPreselect, setFloorPreselect] = useState<{
     kind: 'session' | 'tournament';
     id: string;
+    requestId: number;
   } | null>(null);
   const [playerTab, setPlayerTab] = useState('home');
 
@@ -105,13 +106,29 @@ export function App() {
       >
         <Suspense fallback={<Skeleton className="h-44 w-full" />}>
           {adminTab === 'sessions' ? (
-            <AdminSessionsPage onOpenLiveFloor={() => setAdminTab('floor')} />
+            <AdminSessionsPage
+              onOpenLiveFloor={(sessionId) => {
+                setFloorPreselect({ kind: 'session', id: sessionId, requestId: Date.now() });
+                setAdminTab('floor');
+              }}
+            />
           ) : adminTab === 'floor' ? (
-            <AdminCheckinPage preselectedEvent={floorPreselect} />
+            <AdminCheckinPage
+              preselectedEvent={floorPreselect}
+              onConsumePreselectedEvent={(requestId) => {
+                setFloorPreselect((current) =>
+                  current?.requestId === requestId ? null : current
+                );
+              }}
+            />
           ) : adminTab === 'tournaments' ? (
             <AdminTournamentsPage
               onOpenLiveFloor={(tournamentId) => {
-                setFloorPreselect({ kind: 'tournament', id: tournamentId });
+                setFloorPreselect({
+                  kind: 'tournament',
+                  id: tournamentId,
+                  requestId: Date.now(),
+                });
                 setAdminTab('floor');
               }}
             />

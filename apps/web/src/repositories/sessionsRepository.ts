@@ -1,8 +1,8 @@
 import {
-  addDoc,
   collection,
   collectionGroup,
   doc,
+  setDoc,
   onSnapshot,
   orderBy,
   query,
@@ -23,6 +23,16 @@ import {
   UpdateSessionInputSchema,
 } from '@archers-legion/shared';
 import { db } from '../lib/firebase';
+
+let lastCreationMillis = 0;
+let sameMillisSequence = 0;
+
+function orderedId(prefix: string): string {
+  const millis = Date.now();
+  sameMillisSequence = millis === lastCreationMillis ? sameMillisSequence + 1 : 0;
+  lastCreationMillis = millis;
+  return `${prefix}_${String(millis).padStart(13, '0')}_${String(sameMillisSequence).padStart(5, '0')}_${crypto.randomUUID()}`;
+}
 
 export function subscribeSessions(
   sportId: SportId,
@@ -67,7 +77,8 @@ export async function createSession(
 ): Promise<string> {
   const parsed = CreateSessionInputSchema.parse(input);
   const sessionsRef = collection(db, sportScopedPath(sportId, 'sessions'));
-  const docRef = await addDoc(sessionsRef, {
+  const docRef = doc(sessionsRef, orderedId('session'));
+  await setDoc(docRef, {
     ...parsed,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),

@@ -39,6 +39,7 @@ import { StatusChip } from '../../components/ui/StatusChip';
 import { BottomSheet } from '../../components/ui/BottomSheet';
 import { Skeleton, StateView } from '../../components/ui/StateView';
 import { triggerHaptic } from '../../lib/utils';
+import { useTransientFeedback } from '../../components/ui/useTransientFeedback';
 
 const LazyQrScannerView = lazy(() =>
   import('../../components/checkin/QrScannerView').then((m) => ({
@@ -61,9 +62,10 @@ export function AdminPlayersPage() {
   const [searchText, setSearchText] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: 'success' | 'info' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useTransientFeedback<{ kind: 'success' | 'info' | 'error'; text: string }>();
 
   const [qrOpen, setQrOpen] = useState(false);
+  const [eventPickerAction, setEventPickerAction] = useState<'qr' | 'walkin' | null>(null);
   const [walkInOpen, setWalkInOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
   const [walkInName, setWalkInName] = useState('');
@@ -87,12 +89,12 @@ export function AdminPlayersPage() {
     const unsub = subscribeSessions(
       activeSportId,
       (items) => setOpenSessions(items.filter((s) => s.status === 'open')),
-      () => {}
+      () => { }
     );
     const unsubT = subscribeTournaments(
       activeSportId,
       (items) => setLiveTournaments(items.filter((t) => t.status === 'live')),
-      () => {}
+      () => { }
     );
     void refreshPlayers().finally(() => setLoading(false));
     return () => {
@@ -123,10 +125,12 @@ export function AdminPlayersPage() {
       setSelectedEventKey('');
       return;
     }
-    if (!activeEvents.some((e) => `${e.kind}:${e.id}` === selectedEventKey)) {
+    if (activeEvents.length === 1) {
       setSelectedEventKey(`${activeEvents[0].kind}:${activeEvents[0].id}`);
+      return;
     }
-  }, [activeEvents, selectedEventKey]);
+    setSelectedEventKey('');
+  }, [activeEvents]);
 
   const selectedEvent = useMemo(
     () => activeEvents.find((e) => `${e.kind}:${e.id}` === selectedEventKey) ?? null,
@@ -145,7 +149,7 @@ export function AdminPlayersPage() {
         activeSportId,
         selectedEvent.id,
         (items) => setSessionCheckins(items),
-        () => {}
+        () => { }
       );
     }
     setSessionCheckins([]);
@@ -189,6 +193,15 @@ export function AdminPlayersPage() {
   }, [players, searchText]);
 
   const canAdmit = activeEvents.length > 0;
+
+  const openAdmitAction = (action: 'qr' | 'walkin') => {
+    if (selectedEvent) {
+      if (action === 'qr') setQrOpen(true);
+      else setWalkInOpen(true);
+      return;
+    }
+    setEventPickerAction(action);
+  };
 
   const admitToSelectedEvent = useCallback(
     async (
@@ -306,20 +319,20 @@ export function AdminPlayersPage() {
           <h1 className="text-xl font-bold tracking-tight">Players</h1>
           {!canAdmit ? (
             <p className="text-sm text-[var(--status-rejected-fg)]">
-              Players cannot be admitted: no active session or tournament.
+              Players cannot be admitted: no active events.
             </p>
           ) : null}
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button haptic disabled={!canAdmit} onClick={() => setQrOpen(true)}>
+          <Button haptic disabled={!canAdmit} onClick={() => openAdmitAction('qr')}>
             <QrCode className="h-4 w-4" aria-hidden="true" />
             Scan QR
           </Button>
           <Button
             variant="secondary"
             disabled={!canAdmit}
-            onClick={() => setWalkInOpen(true)}
+            onClick={() => openAdmitAction('walkin')}
           >
             <UserPlus className="h-4 w-4" aria-hidden="true" />
             Check-in
@@ -345,40 +358,47 @@ export function AdminPlayersPage() {
             role="tablist"
             aria-label="Active events"
           >
-          {activeEvents.map((ev) => {
-            const key = `${ev.kind}:${ev.id}`;
-            const active = key === selectedEventKey;
-            return (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSelectedEventKey(key)}
-                className={`min-h-10 shrink-0 snap-start whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors ${
-                  active
-                    ? 'border-[var(--sport-accent)] bg-[var(--sport-accent)] text-[var(--sport-accent-fg)]'
-                    : 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)]'
-                }`}
-              >
-                {ev.label}
-              </button>
-            );
-          })}
+            {activeEvents.map((ev) => {
+              const key = `${ev.kind}:${ev.id}`;
+              const active = key === selectedEventKey;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSelectedEventKey(key)}
+                  className={`min-h-10 shrink-0 snap-start whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors ${active
+                      ? 'border-[var(--sport-accent)] bg-[var(--sport-accent)] text-[var(--sport-accent-fg)]'
+                      : 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)]'
+                    }`}
+                >
+                  {ev.label}
+                </button>
+              );
+            })}
           </div>
+          {activeEvents.length > 1 && !selectedEvent ? (
+            <p className="text-sm text-[var(--text-muted)]">Choose an event before admitting players.</p>
+          ) : null}
         </div>
       ) : null}
+
+      <BottomSheet open={Boolean(eventPickerAction)} onClose={() => setEventPickerAction(null)} title="Choose an active event">
+        <div className="divide-y divide-[var(--border)]">
+          {activeEvents.map((event) => <button key={`${event.kind}:${event.id}`} type="button" className="flex min-h-11 w-full items-center px-2 text-left text-sm font-medium hover:bg-[var(--surface-muted)]" onClick={() => { setSelectedEventKey(`${event.kind}:${event.id}`); if (eventPickerAction === 'qr') setQrOpen(true); if (eventPickerAction === 'walkin') setWalkInOpen(true); setEventPickerAction(null); }}>{event.label}</button>)}
+        </div>
+      </BottomSheet>
 
       {feedback ? (
         <div
           role="status"
-          className={`rounded-xl border px-3.5 py-2 text-sm font-medium ${
-            feedback.kind === 'error'
+          className={`rounded-xl border px-3.5 py-2 text-sm font-medium ${feedback.kind === 'error'
               ? 'border-[var(--status-rejected-border)] bg-[var(--status-rejected-bg)] text-[var(--status-rejected-fg)]'
               : feedback.kind === 'info'
                 ? 'border-[var(--status-waiting-border)] bg-[var(--status-waiting-bg)] text-[var(--status-waiting-fg)]'
                 : 'border-[var(--status-done-border)] bg-[var(--status-done-bg)] text-[var(--status-done-fg)]'
-          }`}
+            }`}
         >
           {feedback.text}
         </div>

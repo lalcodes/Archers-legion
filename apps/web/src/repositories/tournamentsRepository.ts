@@ -2,6 +2,7 @@ import {
   collection,
   collectionGroup,
   doc,
+  getDoc,
   onSnapshot,
   orderBy,
   query,
@@ -27,6 +28,16 @@ import {
 } from '@archers-legion/shared';
 import { db, functions } from '../lib/firebase';
 
+let lastCreationMillis = 0;
+let sameMillisSequence = 0;
+
+function orderedId(): string {
+  const millis = Date.now();
+  sameMillisSequence = millis === lastCreationMillis ? sameMillisSequence + 1 : 0;
+  lastCreationMillis = millis;
+  return `tournament_${String(millis).padStart(13, '0')}_${String(sameMillisSequence).padStart(5, '0')}_${crypto.randomUUID()}`;
+}
+
 export function subscribeTournaments(
   sportId: SportId,
   onData: (items: TournamentRecord[]) => void,
@@ -34,7 +45,7 @@ export function subscribeTournaments(
 ): Unsubscribe {
   const q = query(
     collection(db, sportScopedPath(sportId, 'tournaments')),
-    orderBy('startDate', 'desc')
+    orderBy('createdAt', 'desc')
   );
   return onSnapshot(
     q,
@@ -45,10 +56,10 @@ export function subscribeTournaments(
           return {
             id: d.id,
             name: String(data.name ?? ''),
-            startDate: String(data.startDate ?? ''),
-            endDate: String(data.endDate ?? ''),
+            date: String(data.date ?? ''),
             totalRoundsPerDay: Number(data.totalRoundsPerDay ?? 1),
             status: (data.status as TournamentStatus) ?? 'scheduled',
+            createdAt: data.createdAt,
           };
         })
       );
@@ -62,13 +73,12 @@ export async function createTournament(
   input: CreateTournamentInput
 ): Promise<string> {
   const parsed = CreateTournamentInputSchema.parse(input);
-  const tRef = doc(collection(db, sportScopedPath(sportId, 'tournaments')));
+  const tRef = doc(collection(db, sportScopedPath(sportId, 'tournaments')), orderedId());
   const batch = writeBatch(db);
 
   batch.set(tRef, {
     name: parsed.name,
-    startDate: parsed.startDate,
-    endDate: parsed.endDate,
+    date: parsed.date,
     totalRoundsPerDay: parsed.totalRoundsPerDay,
     status: 'scheduled',
     createdAt: serverTimestamp(),
@@ -97,8 +107,7 @@ export async function updateTournament(
   tournamentId: string,
   updates: {
     name: string;
-    startDate: string;
-    endDate: string;
+    date: string;
     totalRoundsPerDay: number;
     tiers?: Array<{ id?: string; name: string; ruleText: string }>;
   }
@@ -135,10 +144,14 @@ export async function setTournamentStatus(
   tournamentId: string,
   status: TournamentStatus
 ): Promise<void> {
-  await updateDoc(
-    doc(db, sportScopedPath(sportId, 'tournaments', tournamentId)),
-    { status, updatedAt: serverTimestamp() }
-  );
+  const tournamentRef = doc(db, sportScopedPath(sportId, 'tournaments', tournamentId));
+  const snap = await getDoc(tournamentRef);
+  const data = snap.data();
+  await updateDoc(tournamentRef, {
+    date: String(data?.date ?? ''),
+    status,
+    updatedAt: serverTimestamp(),
+  });
 }
 
 export function subscribeTournamentTiers(

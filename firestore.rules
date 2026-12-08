@@ -225,11 +225,10 @@ service cloud.firestore {
 
         allow create: if isSportAdmin(sportId)
           && request.resource.data.keys().hasOnly([
-            'name', 'startDate', 'endDate', 'totalRoundsPerDay', 'status', 'createdAt', 'updatedAt'
+            'name', 'date', 'totalRoundsPerDay', 'status', 'createdAt', 'updatedAt'
           ])
           && isValidString(request.resource.data.name, 1, 80)
-          && request.resource.data.startDate is string
-          && request.resource.data.endDate is string
+          && request.resource.data.date is string
           && request.resource.data.totalRoundsPerDay is int
           && request.resource.data.totalRoundsPerDay >= 1
           && request.resource.data.totalRoundsPerDay <= 100
@@ -239,9 +238,10 @@ service cloud.firestore {
 
         allow update: if isSportAdmin(sportId)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'name', 'startDate', 'endDate', 'totalRoundsPerDay', 'status', 'updatedAt'
+            'name', 'date', 'totalRoundsPerDay', 'status', 'updatedAt'
           ])
           && isValidString(request.resource.data.name, 1, 80)
+          && request.resource.data.date is string
           && request.resource.data.status in ['scheduled', 'live', 'closed', 'cancelled']
           && request.resource.data.updatedAt == request.time;
 

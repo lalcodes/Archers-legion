@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Plus, Play, Square, XCircle, Pencil, Search, Calendar } from 'lucide-react';
+import { Plus, Minus, Play, Square, XCircle, Pencil, Search, Calendar } from 'lucide-react';
 import { ZodError } from 'zod';
 import {
   CheckinRecord,
@@ -37,7 +37,7 @@ function statusToChip(status: SessionStatus): { kind: StatusKind; label: string 
 export function AdminSessionsPage({
   onOpenLiveFloor,
 }: {
-  onOpenLiveFloor?: () => void;
+  onOpenLiveFloor?: (sessionId: string) => void;
 }) {
   const { activeSportId, activeModule } = useSportProfile();
   const { terminology } = activeModule.base.config;
@@ -49,6 +49,8 @@ export function AdminSessionsPage({
   const [searchText, setSearchText] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const dateInputRef = useRef<HTMLInputElement | null>(null);
+  const cardsRef = useRef<HTMLDivElement | null>(null);
+  const [cardIndex, setCardIndex] = useState(0);
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
   const [dashboardCheckins, setDashboardCheckins] = useState<CheckinRecord[]>([]);
   const [players, setPlayers] = useState<PlayerRecord[]>([]);
@@ -108,10 +110,11 @@ export function AdminSessionsPage({
       return true;
     });
     return [...list].sort((a, b) => {
-      const aOpen = a.status === 'open' ? 0 : 1;
-      const bOpen = b.status === 'open' ? 0 : 1;
-      if (aOpen !== bOpen) return aOpen - bOpen;
-      return b.date.localeCompare(a.date);
+      const aCreated = a.createdAt as { toMillis?: () => number } | undefined;
+      const bCreated = b.createdAt as { toMillis?: () => number } | undefined;
+      const aTime = typeof aCreated?.toMillis === 'function' ? aCreated.toMillis() : 0;
+      const bTime = typeof bCreated?.toMillis === 'function' ? bCreated.toMillis() : 0;
+      return bTime - aTime || b.id.localeCompare(a.id);
     });
   }, [sessions, searchText, dateFilter]);
 
@@ -123,6 +126,11 @@ export function AdminSessionsPage({
       setSelectedSessionId(filteredSessions[0].id);
     }
   }, [filteredSessions, selectedSessionId]);
+
+  useEffect(() => {
+    setCardIndex(0);
+    if (cardsRef.current) cardsRef.current.scrollLeft = 0;
+  }, [filteredSessions.map((session) => session.id).join('|')]);
 
   const selectedSession = useMemo(
     () => sessions.find((s) => s.id === selectedSessionId) ?? null,
@@ -218,9 +226,8 @@ export function AdminSessionsPage({
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-xl font-bold tracking-tight">Sessions</h1>
-        <Button haptic onClick={openCreate}>
+        <Button haptic onClick={openCreate} className="h-11 w-11 rounded-full p-0" aria-label="New session" title="New session">
           <Plus className="h-4 w-4" aria-hidden="true" />
-          New Session
         </Button>
       </div>
 
@@ -294,15 +301,31 @@ export function AdminSessionsPage({
 
           {/* Section 1: Session Cards (1 card per slide, swipeable horizontally) */}
           <section className="space-y-2">
-            <h2 className="text-sm font-bold tracking-tight">Session Cards</h2>
-            <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold tracking-tight">Session Cards</h2>
+              {filteredSessions.length > 0 ? (
+                <span className="text-xs text-[var(--text-muted)]">
+                  {Math.min(cardIndex + 1, filteredSessions.length)}/{filteredSessions.length}{' '}
+                  {filteredSessions.length === 1 ? 'session' : 'sessions'}
+                </span>
+              ) : null}
+            </div>
+            <div
+              ref={cardsRef}
+              onScroll={(event) => {
+                const width = event.currentTarget.clientWidth;
+                const stride = width + 12;
+                if (stride > 0) setCardIndex(Math.round(event.currentTarget.scrollLeft / stride));
+              }}
+              className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2"
+            >
               {filteredSessions.map((session) => {
                 const chip = statusToChip(session.status);
                 const isSelected = session.id === selectedSessionId;
                 return (
                   <Card
                     key={session.id}
-                    className={`min-w-full shrink-0 snap-center ${
+                    className={`w-full min-w-0 shrink-0 snap-center ${
                       isSelected ? 'border-2 border-[var(--sport-accent)]' : ''
                     }`}
                   >
@@ -340,7 +363,7 @@ export function AdminSessionsPage({
                         {session.status === 'open' ? (
                           <>
                             {onOpenLiveFloor ? (
-                              <Button onClick={onOpenLiveFloor}>Go to Floor</Button>
+                              <Button onClick={() => onOpenLiveFloor(session.id)}>Go to Floor</Button>
                             ) : null}
                             <Button
                               haptic
@@ -382,7 +405,7 @@ export function AdminSessionsPage({
             <h2 className="text-sm font-bold tracking-tight">Session Dashboard</h2>
             {selectedSession ? (
               <Card>
-                <CardHeader>
+                <CardHeader className="flex-wrap">
                   <div className="min-w-0">
                     <h3 className="truncate text-base font-bold">
                       {selectedSession.name || formatDateDDMMYYYY(selectedSession.date)}
@@ -499,17 +522,19 @@ export function AdminSessionsPage({
             <label className="mb-1 block text-sm font-medium" htmlFor="sess-rounds">
               {terminology.playUnitPlural} per player
             </label>
+            <div className="flex items-center gap-2">
+            <Button type="button" variant="secondary" aria-label="Decrease rounds per player" title="Decrease rounds" className="h-11 w-11 shrink-0 p-0" onClick={() => setRoundsPerPlayer((v) => String(Math.max(1, Number(v || 1) - 1)))}><Minus className="h-4 w-4" aria-hidden="true" /></Button>
             <input
               id="sess-rounds"
-              type="number"
-              min={1}
-              max={100}
-              required
+              type="text"
+              inputMode="numeric"
               value={roundsPerPlayer}
-              onChange={(e) => setRoundsPerPlayer(e.target.value)}
+              onChange={(e) => { const digits = e.target.value.replace(/\D/g, ''); setRoundsPerPlayer(digits ? String(Number(digits)) : ''); }}
               placeholder={`Enter ${terminology.playUnitPlural.toLowerCase()} per player`}
-              className="min-h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3"
+              className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3"
             />
+            <Button type="button" variant="secondary" aria-label="Increase rounds per player" title="Increase rounds" className="h-11 w-11 shrink-0 p-0" onClick={() => setRoundsPerPlayer((v) => String(v ? Number(v) + 1 : 1))}><Plus className="h-4 w-4" aria-hidden="true" /></Button>
+            </div>
           </div>
 
           <div>

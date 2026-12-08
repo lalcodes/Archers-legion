@@ -7,8 +7,7 @@ import { useSportProfile } from '../../modules/SportProfileContext';
 import { Card, CardContent, CardHeader } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { BottomSheet } from '../../components/ui/BottomSheet';
-import { AdminAuditLogPage } from './AdminAuditLogPage';
-
+import { useTransientFeedback } from '../../components/ui/useTransientFeedback';
 export function AdminSettingsPage() {
   const { signOutAndClear, revokeAdminSession } = useAuth();
   const { activeSportId } = useSportProfile();
@@ -16,7 +15,7 @@ export function AdminSettingsPage() {
   const [clearScope, setClearScope] = useState<'events' | 'players' | null>(null);
   const [confirmText, setConfirmText] = useState('');
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useTransientFeedback<string>();
 
   const requiredPhrase = clearScope === 'events' ? 'CLEAR EVENTS' : 'CLEAR PLAYERS';
 
@@ -114,7 +113,6 @@ export function AdminSettingsPage() {
         </Card>
       </div>
 
-      <AdminAuditLogPage />
 
       <BottomSheet
         open={Boolean(clearScope)}

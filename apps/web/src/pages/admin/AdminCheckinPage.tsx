@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import {
   Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
   Lock,
+  UserPlus,
+  Search,
+  Edit3,
   Play,
-  SlidersHorizontal,
   Target,
   Trash2,
   Trophy,
@@ -22,12 +24,14 @@ import {
   TournamentEntryRecord,
   TournamentRecord,
   TournamentTier,
+  toSentenceCase,
 } from '@archers-legion/shared';
 import { useAuth } from '../../lib/auth';
 import { functions } from '../../lib/firebase';
 import { useSportProfile } from '../../modules/SportProfileContext';
 import { subscribeSessions } from '../../repositories/sessionsRepository';
 import {
+  checkInPlayer,
   listPlayers,
   subscribeSessionCheckins,
 } from '../../repositories/checkinRepository';
@@ -35,9 +39,11 @@ import {
   adjustRounds,
   markRoundPlayed,
   setPlayerStaged,
+  undoLastRound,
 } from '../../repositories/roundsRepository';
 import {
   recordTournamentAttempt,
+  enrollPlayerInTournament,
   subscribeTournamentEntries,
   subscribeTournaments,
   subscribeTournamentTiers,
@@ -48,23 +54,44 @@ import { StatusChip } from '../../components/ui/StatusChip';
 import { BottomSheet } from '../../components/ui/BottomSheet';
 import { Skeleton, StateView } from '../../components/ui/StateView';
 import { triggerHaptic } from '../../lib/utils';
+import { useTransientFeedback } from '../../components/ui/useTransientFeedback';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 
 type FloorEvent =
-  | { kind: 'session'; id: string; label: string; sublabel: string; session: SessionRecord }
-  | { kind: 'tournament'; id: string; label: string; sublabel: string; tournament: TournamentRecord };
+  | { kind: 'session'; id: string; label: string; session: SessionRecord }
+  | { kind: 'tournament'; id: string; label: string; tournament: TournamentRecord };
+
+function FloorQueueCard({
+  id,
+  onNode,
+  className,
+  children,
+}: {
+  id: string;
+  onNode: (id: string, node: HTMLDivElement | null) => void;
+  className: string;
+  children: ReactNode;
+}) {
+  const setRef = useCallback((node: HTMLDivElement | null) => onNode(id, node), [id, onNode]);
+  return <div ref={setRef} data-floor-queue-card data-queue-id={id} className={className}>{children}</div>;
+}
 
 export function AdminCheckinPage({
   preselectedEvent,
+  onConsumePreselectedEvent,
 }: {
-  preselectedEvent?: { kind: 'session' | 'tournament'; id: string } | null;
+  preselectedEvent?: { kind: 'session' | 'tournament'; id: string; requestId: number } | null;
+  onConsumePreselectedEvent?: (requestId: number) => void;
 }) {
   const { user } = useAuth();
   const { activeSportId, activeModule } = useSportProfile();
   const { terminology } = activeModule.base.config;
+  const floorStorageKey = `floorEvent:${activeSportId}`;
 
   const [openSessions, setOpenSessions] = useState<SessionRecord[]>([]);
   const [liveTournaments, setLiveTournaments] = useState<TournamentRecord[]>([]);
-  const [selectedKey, setSelectedKey] = useState<string>('');
+  const [selectedKey, setSelectedKey] = useState<string>(() => localStorage.getItem(floorStorageKey) ?? '');
+  const [selectionRestored, setSelectionRestored] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
 
@@ -73,10 +100,10 @@ export function AdminCheckinPage({
   const [tEntries, setTEntries] = useState<TournamentEntryRecord[]>([]);
   const [players, setPlayers] = useState<PlayerRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [feedback, setFeedback] = useState<{ kind: 'success' | 'info' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useTransientFeedback<{ kind: 'success' | 'info' | 'error'; text: string }>();
+  const [viewportWidth, setViewportWidth] = useState(() => typeof window === 'undefined' ? 1024 : window.innerWidth);
 
   const [floorFilter, setFloorFilter] = useState<'all' | 'waiting' | 'shooting' | 'done'>('all');
-  const [hasPendingWrites, setHasPendingWrites] = useState(false);
   const [adjustTarget, setAdjustTarget] = useState<{ playerId: string; name: string } | null>(null);
   const [removeTarget, setRemoveTarget] = useState<{
     targetType: 'session_checkin' | 'tournament_entry';
@@ -87,6 +114,89 @@ export function AdminCheckinPage({
   const [adjustDelta, setAdjustDelta] = useState(1);
   const [adjustReason, setAdjustReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [enrollOpen, setEnrollOpen] = useState(false);
+  const [enrollSearch, setEnrollSearch] = useState('');
+  const [selectedPlayers, setSelectedPlayers] = useState<string[]>([]);
+  const [undoTarget, setUndoTarget] = useState<{ kind: 'session'; playerId: string; name: string } | { kind: 'tournament'; entry: TournamentEntryRecord; name: string } | null>(null);
+  const queueNodes = useRef(new Map<string, HTMLDivElement>());
+  const visibleQueueNodes = useRef(new Map<string, HTMLDivElement>());
+  const queueObserver = useRef<IntersectionObserver | null>(null);
+  const queueRects = useRef(new Map<string, { rect: DOMRect; node: HTMLDivElement }>());
+  const queueAnimationPending = useRef(false);
+  const queueAnimationTimer = useRef<number | null>(null);
+  const queueAnimationRunning = useRef(false);
+
+  const registerQueueNode = useCallback((id: string, node: HTMLDivElement | null) => {
+    const previous = queueNodes.current.get(id);
+    if (previous && previous !== node) {
+      queueObserver.current?.unobserve(previous);
+      visibleQueueNodes.current.delete(id);
+    }
+    if (node) {
+      queueNodes.current.set(id, node);
+      queueObserver.current?.observe(node);
+    } else {
+      queueNodes.current.delete(id);
+      visibleQueueNodes.current.delete(id);
+    }
+  }, []);
+
+  const beginQueueAnimation = (playerId: string) => {
+    if (queueAnimationPending.current || queueAnimationRunning.current) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('animate' in Element.prototype)) return;
+    queueRects.current.clear();
+    visibleQueueNodes.current.forEach((node, id) => {
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom > 0 && rect.top < window.innerHeight) queueRects.current.set(id, { rect, node });
+    });
+    const targetNode = queueNodes.current.get(playerId);
+    if (targetNode && !queueRects.current.has(playerId)) {
+      const rect = targetNode.getBoundingClientRect();
+      if (rect.bottom > 0 && rect.top < window.innerHeight) queueRects.current.set(playerId, { rect, node: targetNode });
+    }
+    queueAnimationPending.current = true;
+    queueAnimationTimer.current = window.setTimeout(() => {
+      queueAnimationPending.current = false;
+      queueRects.current.clear();
+    }, 1800);
+  };
+
+  const cancelQueueAnimation = () => {
+    queueAnimationPending.current = false;
+    queueRects.current.clear();
+    if (queueAnimationTimer.current !== null) window.clearTimeout(queueAnimationTimer.current);
+    queueAnimationTimer.current = null;
+  };
+
+  useEffect(() => {
+    if (!('IntersectionObserver' in window)) return;
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        const node = entry.target as HTMLDivElement;
+        const id = node.dataset.queueId;
+        if (!id) return;
+        if (entry.isIntersecting) visibleQueueNodes.current.set(id, node);
+        else visibleQueueNodes.current.delete(id);
+      });
+    }, { threshold: 0.01 });
+    queueObserver.current = observer;
+    queueNodes.current.forEach((node) => observer.observe(node));
+    return () => {
+      observer.disconnect();
+      queueObserver.current = null;
+      visibleQueueNodes.current.clear();
+    };
+  }, []);
+
+  useEffect(() => () => {
+    if (queueAnimationTimer.current !== null) window.clearTimeout(queueAnimationTimer.current);
+  }, []);
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     setLoading(true);
@@ -124,26 +234,44 @@ export function AdminCheckinPage({
         kind: 'session' as const,
         id: s.id,
         label: s.name || formatDateDDMMYYYY(s.date),
-        sublabel: `${formatDateDDMMYYYY(s.date)} (${s.startTime}–${s.endTime})`,
         session: s,
       })),
       ...liveTournaments.map((t) => ({
         kind: 'tournament' as const,
         id: t.id,
         label: t.name,
-        sublabel: `${formatDateDDMMYYYY(t.startDate)} – ${formatDateDDMMYYYY(t.endDate)}`,
         tournament: t,
       })),
     ];
   }, [openSessions, liveTournaments]);
 
   useEffect(() => {
+    if (selectedKey) localStorage.setItem(floorStorageKey, selectedKey);
+    else localStorage.removeItem(floorStorageKey);
+  }, [floorStorageKey, selectedKey]);
+
+  useEffect(() => {
+    setFloorFilter('all');
+  }, [selectedKey]);
+
+  useEffect(() => {
     if (preselectedEvent) {
       const key = `${preselectedEvent.kind}:${preselectedEvent.id}`;
       if (activeEvents.some((e) => `${e.kind}:${e.id}` === key)) {
         setSelectedKey(key);
+        onConsumePreselectedEvent?.(preselectedEvent.requestId);
         return;
       }
+      return;
+    }
+    if (!selectionRestored) {
+      const remembered = localStorage.getItem(floorStorageKey) ?? '';
+      if (activeEvents.some((event) => `${event.kind}:${event.id}` === remembered)) {
+        setSelectedKey(remembered);
+        setSelectionRestored(true);
+        return;
+      }
+      setSelectionRestored(true);
     }
     if (activeEvents.length === 0) {
       setSelectedKey('');
@@ -152,7 +280,7 @@ export function AdminCheckinPage({
     if (!activeEvents.some((e) => `${e.kind}:${e.id}` === selectedKey)) {
       setSelectedKey(`${activeEvents[0].kind}:${activeEvents[0].id}`);
     }
-  }, [activeEvents, preselectedEvent, selectedKey]);
+  }, [activeEvents, floorStorageKey, preselectedEvent, selectedKey, onConsumePreselectedEvent, selectionRestored]);
 
   useEffect(() => {
     if (!dropdownOpen) return;
@@ -192,7 +320,7 @@ export function AdminCheckinPage({
         selectedEvent.id,
         (items, meta) => {
           setCheckins(items);
-          setHasPendingWrites(Boolean(meta?.hasPendingWrites));
+          void meta;
         },
         () => setFeedback({ kind: 'error', text: 'Failed to load check-ins.' })
       );
@@ -250,16 +378,95 @@ export function AdminCheckinPage({
     });
   }, [tEntries, playerMap]);
 
+  const tournamentFilterCounts = useMemo(() => ({
+    all: tEntries.length,
+    waiting: tEntries.filter((e) => e.status === 'active' && !e.staged && (e.roundsUsedToday ?? 0) < (selectedEvent?.kind === 'tournament' ? selectedEvent.tournament.totalRoundsPerDay : 0)).length,
+    shooting: tEntries.filter((e) => e.status === 'active' && e.staged).length,
+    done: tEntries.filter((e) => e.status !== 'active' || (selectedEvent?.kind === 'tournament' && (e.roundsUsedToday ?? 0) >= selectedEvent.tournament.totalRoundsPerDay)).length,
+  }), [tEntries, selectedEvent]);
+  const filteredTEntries = useMemo(() => sortedTEntries.filter((e) => {
+    const completed = e.status !== 'active' || (e.roundsUsedToday ?? 0) >= (selectedEvent?.kind === 'tournament' ? selectedEvent.tournament.totalRoundsPerDay : 0);
+    if (floorFilter === 'waiting') return !completed && !e.staged;
+    if (floorFilter === 'shooting') return !completed && e.staged;
+    if (floorFilter === 'done') return completed;
+    return true;
+  }), [sortedTEntries, floorFilter, selectedEvent]);
+
+  const queueStateSignature = selectedEvent?.kind === 'session'
+    ? `session:${selectedEvent.id}:${floorFilter}:${filteredCheckins.map((c) => `${c.id}:${c.status}:${c.roundsPlayed}:${c.roundsRemaining}:${c.updatedAtMs ?? 0}`).join('|')}`
+    : selectedEvent?.kind === 'tournament'
+      ? `tournament:${selectedEvent.id}:${floorFilter}:${filteredTEntries.map((e) => `${e.id}:${e.status}:${e.staged}:${e.currentTierId}:${e.roundsUsedToday ?? 0}:${e.updatedAtMs ?? 0}`).join('|')}`
+      : '';
+
+  useLayoutEffect(() => {
+    if (!queueAnimationPending.current) return;
+    queueAnimationPending.current = false;
+    if (queueAnimationTimer.current !== null) window.clearTimeout(queueAnimationTimer.current);
+
+    const previous = queueRects.current;
+    queueRects.current = new Map();
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || queueAnimationRunning.current) return;
+
+    const visibleNow = new Map<string, { node: HTMLDivElement; rect: DOMRect }>();
+    visibleQueueNodes.current.forEach((node, id) => {
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom > 0 && rect.top < window.innerHeight) visibleNow.set(id, { node, rect });
+    });
+
+    const animations: Animation[] = [];
+    visibleNow.forEach(({ node, rect }, id) => {
+      const old = previous.get(id);
+      if (old) {
+        const deltaY = old.rect.top - rect.top;
+        if (Math.abs(deltaY) > 1) {
+          animations.push(node.animate(
+            [{ transform: `translateY(${deltaY}px)` }, { transform: 'translateY(0)' }],
+            { duration: 220, easing: 'ease-out' }
+          ));
+        }
+      }
+    });
+
+    if (animations.length > 0) {
+      queueAnimationRunning.current = true;
+      window.setTimeout(() => { queueAnimationRunning.current = false; }, 280);
+    }
+  }, [queueStateSignature]);
+
+  const filteredPlayers = players.filter((p) => p.name.toLowerCase().includes(enrollSearch.toLowerCase()) || p.phone.includes(enrollSearch));
+  const feedbackFontSize = feedback
+    ? Math.max(12, Math.min(16, Math.floor(((viewportWidth - 180) * 0.9) / (feedback.text.length * 0.55 || 1))))
+    : 14;
+
+  const handleEnroll = async () => {
+    if (!selectedEvent || !user || selectedPlayers.length === 0) return;
+    setBusy(true);
+    try {
+      for (const playerId of selectedPlayers) {
+        if (selectedEvent.kind === 'session') {
+          await checkInPlayer(activeSportId, { sessionId: selectedEvent.id, playerId, playerUid: players.find((p) => p.id === playerId)?.uid ?? null, method: 'manual', ticketRef: null, roundsAllotted: selectedEvent.session.roundsPerPlayer });
+        } else {
+          await enrollPlayerInTournament(activeSportId, selectedEvent.id, playerId);
+        }
+      }
+      setSelectedPlayers([]); setEnrollOpen(false); setFeedback({ kind: 'success', text: 'Players enrolled.' });
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not enroll players.' });
+    } finally { setBusy(false); }
+  };
+
   const handleMarkRound = async (c: CheckinRecord, name: string) => {
     if (!selectedEvent || selectedEvent.kind !== 'session' || !user) return;
     if (c.status !== 'shooting') {
       setFeedback({ kind: 'info', text: `Stage ${name} first before marking a round.` });
       return;
     }
+    beginQueueAnimation(c.id);
     triggerHaptic(18);
     try {
       await markRoundPlayed(activeSportId, selectedEvent.id, c.id, user.uid);
     } catch {
+      cancelQueueAnimation();
       setFeedback({ kind: 'error', text: 'Could not mark round.' });
     }
   };
@@ -268,6 +475,7 @@ export function AdminCheckinPage({
     if (!selectedEvent || selectedEvent.kind !== 'session' || !user || c.roundsRemaining <= 0)
       return;
     const nextStaged = c.status !== 'shooting';
+    if (!nextStaged) beginQueueAnimation(c.id);
     triggerHaptic(14);
     try {
       await setPlayerStaged(activeSportId, selectedEvent.id, c.id, user.uid, nextStaged);
@@ -276,6 +484,7 @@ export function AdminCheckinPage({
         text: nextStaged ? `${name} is now Shooting.` : `${name} moved back to Waiting.`,
       });
     } catch {
+      cancelQueueAnimation();
       setFeedback({ kind: 'error', text: 'Could not update stage status.' });
     }
   };
@@ -311,15 +520,41 @@ export function AdminCheckinPage({
     result: 'pass' | 'fail' | 'attempt_undo' | 'stage' | 'unstage'
   ) => {
     if (!user || !selectedEvent || selectedEvent.kind !== 'tournament') return;
+    if (result === 'pass' || result === 'unstage') beginQueueAnimation(entry.id);
     triggerHaptic(18);
-    await recordTournamentAttempt(
-      activeSportId,
-      selectedEvent.id,
-      entry.id,
-      entry.currentTierId,
-      result,
-      user.uid
-    );
+    try {
+      await recordTournamentAttempt(activeSportId, selectedEvent.id, entry.id, entry.currentTierId, result, user.uid);
+      const message = result === 'stage'
+        ? `${playerMap.get(entry.id)?.name ?? entry.id} is now Shooting.`
+        : result === 'unstage'
+          ? `${playerMap.get(entry.id)?.name ?? entry.id} moved back to Waiting.`
+          : result === 'pass'
+            ? `${playerMap.get(entry.id)?.name ?? entry.id} passed the challenge.`
+            : result === 'fail'
+              ? `${playerMap.get(entry.id)?.name ?? entry.id} did not pass the challenge.`
+              : `${playerMap.get(entry.id)?.name ?? entry.id}'s last attempt was undone.`;
+      setFeedback({ kind: result === 'fail' ? 'info' : 'success', text: message });
+    } catch (err) {
+      cancelQueueAnimation();
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not update tournament progress.' });
+    }
+  };
+
+  const confirmUndo = async () => {
+    if (!undoTarget || !selectedEvent || !user) return;
+    const target = undoTarget;
+    try {
+      if (target.kind === 'session' && selectedEvent.kind === 'session') {
+        await undoLastRound(activeSportId, selectedEvent.id, target.playerId, user.uid);
+      } else if (target.kind === 'tournament' && selectedEvent.kind === 'tournament') {
+        const entry = target.entry;
+        await recordTournamentAttempt(activeSportId, selectedEvent.id, entry.id, entry.currentTierId, 'attempt_undo', user.uid);
+      }
+      setUndoTarget(null);
+      setFeedback({ kind: 'success', text: `Undid the last action for ${target.name}.` });
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not undo the last action.' });
+    }
   };
 
   if (loading) {
@@ -438,44 +673,45 @@ export function AdminCheckinPage({
           ) : null}
         </div>
 
-        <div className="text-xs text-[var(--text-2)]">
-          {selectedEvent.sublabel} · {hasPendingWrites ? 'Pending sync…' : 'Synced'}
-        </div>
       </div>
 
-      {feedback ? (
-        <div
-          role="status"
-          className={`rounded-xl border px-3.5 py-2.5 text-sm font-medium ${
-            feedback.kind === 'error'
-              ? 'border-[var(--status-rejected-border)] bg-[var(--status-rejected-bg)] text-[var(--status-rejected-fg)]'
-              : feedback.kind === 'info'
-                ? 'border-[var(--status-waiting-border)] bg-[var(--status-waiting-bg)] text-[var(--status-waiting-fg)]'
-                : 'border-[var(--status-done-border)] bg-[var(--status-done-bg)] text-[var(--status-done-fg)]'
-          }`}
-        >
-          {feedback.text}
+      <div className="flex min-w-0 items-center gap-2">
+        {selectedEvent ? <Button className="min-h-11 shrink-0" disabled={selectedEvent.kind === 'session' && selectedEvent.session.status !== 'open'} onClick={() => { setEnrollSearch(''); setEnrollOpen(true); }}><UserPlus className="h-4 w-4" aria-hidden="true" /> Enroll Players</Button> : null}
+        <div className="h-11 min-h-11 min-w-0 flex-1" aria-live="polite">
+        {feedback ? (
+          <div
+            role="status"
+            style={{ fontSize: `${feedbackFontSize}px` }}
+            className={`flex h-full items-center overflow-hidden rounded-xl border px-2 py-1 font-medium leading-tight ${
+              feedback.kind === 'error'
+                ? 'border-[var(--status-rejected-border)] bg-[var(--status-rejected-bg)] text-[var(--status-rejected-fg)]'
+                : feedback.kind === 'info'
+                  ? 'border-[var(--status-waiting-border)] bg-[var(--status-waiting-bg)] text-[var(--status-waiting-fg)]'
+                  : 'border-[var(--status-done-border)] bg-[var(--status-done-bg)] text-[var(--status-done-fg)]'
+            }`}
+          >
+            <span className="line-clamp-2">{feedback.text}</span>
+          </div>
+        ) : null}
         </div>
-      ) : null}
+      </div>
 
       {/* SESSION FLOOR */}
       {selectedEvent.kind === 'session' ? (
         <Card>
           <CardHeader className="flex-wrap gap-2">
-            <h2 className="text-base font-bold">Live Floor ({checkins.length})</h2>
-            <div className="flex flex-wrap gap-1.5">
+            <h2 className="text-base font-bold">{selectedEvent.label}: Live Floor ({checkins.length})</h2>
+            <div className="flex max-w-full flex-nowrap gap-0.5 overflow-x-auto [&::-webkit-scrollbar]:hidden [scrollbar-width:none]">
               {(['all', 'waiting', 'shooting', 'done'] as const).map((f) => (
                 <button
                   key={f}
                   type="button"
                   onClick={() => setFloorFilter(f)}
-                  className={`min-h-9 rounded-full px-3 text-xs font-semibold capitalize transition-colors ${
-                    floorFilter === f
-                      ? 'bg-[var(--primary)] text-white'
-                      : 'bg-[var(--surface-2)] text-[var(--text-2)]'
-                  }`}
+                  className="min-h-11 shrink-0 px-1.5 text-[11px] font-semibold capitalize"
                 >
-                  {f === 'done' ? 'Completed' : f}
+                  <span className={`inline-flex h-7 items-center rounded-full px-2 transition-colors ${floorFilter === f ? 'bg-[var(--primary)] text-white' : 'bg-[var(--surface-2)] text-[var(--text-2)]'}`}>
+                    {f === 'done' ? 'Completed' : f} ({checkins.filter((c) => f === 'all' || c.status === f).length})
+                  </span>
                 </button>
               ))}
             </div>
@@ -490,7 +726,7 @@ export function AdminCheckinPage({
                   const displayName = p?.name ?? c.id;
                   const queueNo = queueIndexMap.get(c.id) ?? 0;
                   return (
-                    <div key={c.id} className="space-y-2.5 py-3">
+                    <FloorQueueCard id={c.id} onNode={registerQueueNode} className="space-y-2.5 py-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="min-w-0 truncate font-semibold text-[var(--text)]">
                           {displayName}
@@ -527,8 +763,9 @@ export function AdminCheckinPage({
                       </div>
 
                       {/* Button order: Settings, Stage, Mark Round, Delete */}
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="floor-action-row">
                         <Button
+                          className="floor-action floor-action-optional"
                           variant="ghost"
                           onClick={() => {
                             setAdjustTarget({ playerId: c.id, name: displayName });
@@ -536,44 +773,48 @@ export function AdminCheckinPage({
                             setAdjustReason('');
                           }}
                           aria-label={`Adjust rounds for ${displayName}`}
+                          title={`Edit ${displayName}`}
                         >
-                          <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                          <Edit3 className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="floor-action-label floor-action-optional-label">Edit</span>
                         </Button>
                         <Button
+                          className="floor-action floor-action-required"
                           variant={c.status === 'shooting' ? 'primary' : 'secondary'}
                           haptic
                           disabled={c.roundsRemaining <= 0}
                           onClick={() => handleToggleStage(c, displayName)}
                         >
-                          {c.status === 'shooting' ? 'Staged' : 'Stage'}
+                          <Play className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="floor-action-label">{c.status === 'shooting' ? 'Staged' : 'Stage'}</span>
                         </Button>
                         <Button
+                          className="floor-action floor-action-required"
                           haptic
                           disabled={c.status !== 'shooting' || c.roundsRemaining <= 0}
                           onClick={() => handleMarkRound(c, displayName)}
                         >
-                          <Play className="h-4 w-4" aria-hidden="true" />
-                          Mark {terminology.playUnitLabel}
+                          <Play className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span className="floor-action-label">Mark {terminology.playUnitLabel}</span>
                         </Button>
                         <Button
+                          className="floor-action floor-action-optional"
                           variant="ghost"
-                          onClick={() =>
-                            setRemoveTarget({
+                          onClick={() => setRemoveTarget({
                               targetType: 'session_checkin',
                               eventId: selectedEvent.id,
                               playerId: c.id,
                               name: displayName,
-                            })
-                          }
+                            })}
                           aria-label={`Remove ${displayName} from session`}
+                          title={`Delete ${displayName}`}
                         >
                           <Trash2
-                            className="h-4 w-4 text-[var(--status-rejected-fg)]"
+                            className="h-4 w-4 shrink-0 text-[var(--status-rejected-fg)]"
                             aria-hidden="true"
-                          />
+                          /><span className="floor-action-label floor-action-optional-label">Delete</span>
                         </Button>
+                        <Button className="floor-action floor-action-optional" variant="ghost" onClick={() => setUndoTarget({ kind: 'session', playerId: c.id, name: displayName })} aria-label={`Undo last round for ${displayName}`} title={`Undo for ${displayName}`}><Undo2 className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="floor-action-label floor-action-optional-label">Undo</span></Button>
                       </div>
-                    </div>
+                    </FloorQueueCard>
                   );
                 })}
               </div>
@@ -583,17 +824,18 @@ export function AdminCheckinPage({
       ) : (
         /* TOURNAMENT FLOOR */
         <Card>
-          <CardHeader>
-            <h2 className="text-base font-bold">
-              {selectedEvent.label} — Floor ({sortedTEntries.length})
-            </h2>
+          <CardHeader className="flex-col items-stretch gap-1.5">
+            <h2 className="text-base font-bold">{selectedEvent.label}: Live Floor ({tEntries.length})</h2>
+            <div className="flex max-w-full flex-nowrap gap-0.5 overflow-x-auto [&::-webkit-scrollbar]:hidden [scrollbar-width:none]">
+              {(['all', 'waiting', 'shooting', 'done'] as const).map((f) => <button key={f} type="button" onClick={() => setFloorFilter(f)} className="min-h-11 shrink-0 px-1.5 text-[11px] font-semibold"><span className={`inline-flex h-7 items-center rounded-full px-2 ${floorFilter === f ? 'bg-[var(--primary)] text-white' : 'bg-[var(--surface-2)] text-[var(--text-2)]'}`}>{f === 'done' ? 'Completed' : f[0].toUpperCase() + f.slice(1)} ({tournamentFilterCounts[f]})</span></button>)}
+            </div>
           </CardHeader>
           <CardContent>
-            {sortedTEntries.length === 0 ? (
+            {filteredTEntries.length === 0 ? (
               <p className="text-sm text-[var(--text-2)]">No players enrolled yet.</p>
             ) : (
               <div className="divide-y divide-[var(--border)]">
-                {sortedTEntries.map((entry) => {
+                {filteredTEntries.map((entry) => {
                   const p = playerMap.get(entry.id);
                   const displayName = p?.name ?? entry.id;
                   const total = selectedEvent.tournament.totalRoundsPerDay;
@@ -609,7 +851,7 @@ export function AdminCheckinPage({
                   const disabled = entry.status !== 'active' || isFinished;
 
                   return (
-                    <div key={entry.id} className="space-y-2.5 py-3">
+                    <FloorQueueCard id={entry.id} onNode={registerQueueNode} className="space-y-2.5 py-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="min-w-0 truncate font-semibold text-[var(--text)]">
                           {displayName}
@@ -632,20 +874,41 @@ export function AdminCheckinPage({
                         />
                       </div>
 
+                      <div className="grid grid-cols-3 divide-x divide-[var(--border)] text-center">
+                        <div className="px-1">
+                          <div className="text-sm font-bold text-[var(--text)]">{finished} / {total}</div>
+                          <div className="text-[11px] text-[var(--text-2)]">Rounds</div>
+                        </div>
+                        <div className="px-1">
+                          <div className="text-sm font-bold text-[var(--text)]">{entry.passedCount ?? Math.max(0, currentTierIdx)}</div>
+                          <div className="text-[11px] text-[var(--text-2)]">Challenges</div>
+                        </div>
+                        <div className="px-1">
+                          <div className="text-sm font-bold text-[var(--text)]">{entry.failedCount ?? 0}</div>
+                          <div className="text-[11px] text-[var(--text-2)]">Failed</div>
+                        </div>
+                      </div>
+
                       {/* Horizontally scrollable challenge checkpoints */}
                       {tTiers.length > 0 ? (
-                        <div className="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto snap-x snap-mandatory py-1">
+                        <div className={`challenge-checkpoint-viewport snap-x snap-mandatory py-1 ${tTiers.length > 5 ? 'challenge-checkpoint-viewport--five-mobile' : ''}`}>
+                          <div
+                            className={`challenge-checkpoint-track ${tTiers.length > 5 ? 'challenge-checkpoint-track--five-mobile' : ''}`}
+                            style={{
+                              width: tTiers.length > 5 ? `${tTiers.length * 20}%` : '100%',
+                              gridTemplateColumns: `repeat(${tTiers.length}, minmax(0, 1fr))`,
+                              '--checkpoint-center': '12px',
+                              '--checkpoint-inset': `${50 / tTiers.length}%`,
+                            } as CSSProperties}
+                          >
                           {tTiers.map((t, idx) => {
                             const isPassed =
                               isFinished || (currentTierIdx >= 0 && idx < currentTierIdx);
                             const isActive = !isFinished && idx === currentTierIdx;
                             return (
-                              <div
-                                key={t.id}
-                                className="flex shrink-0 snap-start flex-col items-center gap-1"
-                              >
+                              <div key={t.id} className="challenge-checkpoint snap-start gap-1">
                                 <span
-                                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full ${
+                                  className={`inline-flex h-6 w-6 items-center justify-center rounded-full ring-2 ring-[var(--card)] ${
                                     isPassed
                                       ? 'bg-[var(--status-done-border)] text-white'
                                       : isActive
@@ -667,19 +930,25 @@ export function AdminCheckinPage({
                               </div>
                             );
                           })}
+                          </div>
                         </div>
                       ) : null}
 
                       {isFinished ? (
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--status-done-fg)]">
+                        <div className="flex items-center justify-center gap-1.5 text-center text-xs font-semibold text-[var(--status-done-fg)]">
                           <Trophy className="h-4 w-4 shrink-0" aria-hidden="true" />
                           <span>All challenges completed</span>
+                        </div>
+                      ) : currentTierIdx >= 0 ? (
+                        <div className="rounded-xl border border-[var(--status-shooting-border)] bg-[var(--status-shooting-bg)] px-3 py-2 text-xs text-[var(--status-shooting-fg)]">
+                          <div className="font-bold">{toSentenceCase(tTiers[currentTierIdx].name)}</div>
+                          <div className="opacity-90">Rule: {toSentenceCase(tTiers[currentTierIdx].ruleText)}</div>
                         </div>
                       ) : null}
 
                       {/* Button order: Stage, Pass, Fail, Undo */}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button
+                      <div className="floor-action-row">
+                        <Button className="floor-action floor-action-required"
                           variant={entry.staged ? 'primary' : 'secondary'}
                           haptic
                           disabled={disabled}
@@ -690,33 +959,32 @@ export function AdminCheckinPage({
                             )
                           }
                         >
-                          {entry.staged ? 'Staged' : 'Stage'}
+                          <Play className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="floor-action-label">{entry.staged ? 'Staged' : 'Stage'}</span>
                         </Button>
-                        <Button
+                        <Button className="floor-action floor-action-required"
                           haptic
                           disabled={disabled || !entry.staged}
                           onClick={() => handleTournamentAttempt(entry, 'pass')}
                         >
-                          <Check className="h-4 w-4" aria-hidden="true" />
-                          Pass
+                          <Check className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="floor-action-label">Pass</span>
                         </Button>
-                        <Button
+                        <Button className="floor-action floor-action-required"
                           variant="danger"
                           disabled={disabled || !entry.staged}
                           onClick={() => handleTournamentAttempt(entry, 'fail')}
                         >
-                          <XCircle className="h-4 w-4" aria-hidden="true" />
-                          Fail
+                          <XCircle className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="floor-action-label">Fail</span>
                         </Button>
-                        <Button
+                        <Button className="floor-action floor-action-optional"
                           variant="ghost"
-                          onClick={() => handleTournamentAttempt(entry, 'attempt_undo')}
+                          onClick={() => setUndoTarget({ kind: 'tournament', entry, name: displayName })}
                           aria-label="Undo last attempt"
+                          title={`Undo last attempt for ${displayName}`}
                         >
-                          <Undo2 className="h-4 w-4" aria-hidden="true" />
+                          <Undo2 className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="floor-action-label floor-action-optional-label">Undo</span>
                         </Button>
                       </div>
-                    </div>
+                    </FloorQueueCard>
                   );
                 })}
               </div>
@@ -726,6 +994,26 @@ export function AdminCheckinPage({
       )}
 
       {/* Adjust Rounds Sheet */}
+      <BottomSheet
+        open={enrollOpen}
+        onClose={() => setEnrollOpen(false)}
+        title={`Enroll players in ${selectedEvent?.label ?? 'event'}`}
+      >
+        <div className="space-y-3">
+          <label className="flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3">
+            <Search className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
+            <input aria-label="Search registered players" value={enrollSearch} onChange={(e) => setEnrollSearch(e.target.value)} className="min-w-0 flex-1 bg-transparent outline-none" placeholder="Search players" />
+          </label>
+          <div className="max-h-72 divide-y divide-[var(--border)] overflow-y-auto">
+            {filteredPlayers.map((p) => {
+              const alreadyAdded = selectedEvent?.kind === 'session' ? checkins.some((c) => c.id === p.id) : tEntries.some((e) => e.id === p.id);
+              return <label key={p.id} className={`flex min-h-11 items-center gap-3 py-2 text-sm ${alreadyAdded ? 'opacity-50' : ''}`}><input type="checkbox" disabled={alreadyAdded} checked={alreadyAdded || selectedPlayers.includes(p.id)} onChange={(e) => setSelectedPlayers((current) => e.target.checked ? [...current, p.id] : current.filter((id) => id !== p.id))} /><span className="min-w-0 flex-1 truncate">{p.name}{alreadyAdded ? ' (already added)' : ''}</span></label>;
+            })}
+          </div>
+          <div className="flex justify-end"><Button disabled={busy || selectedPlayers.length === 0} onClick={() => void handleEnroll()}>{busy ? 'Enrolling…' : `Enroll ${selectedPlayers.length || ''}`}</Button></div>
+        </div>
+      </BottomSheet>
+
       <BottomSheet
         open={Boolean(adjustTarget)}
         onClose={() => setAdjustTarget(null)}
@@ -773,6 +1061,14 @@ export function AdminCheckinPage({
         </form>
       </BottomSheet>
 
+      <ConfirmDialog
+        open={Boolean(undoTarget)}
+        onClose={() => setUndoTarget(null)}
+        title="Undo last action?"
+        message={`Undo the latest ${undoTarget?.kind === 'session' ? 'round' : 'tournament attempt'} for ${undoTarget?.name ?? 'this player'}?`}
+        onConfirm={confirmUndo}
+      />
+
       {/* Remove Player Confirmation */}
       <BottomSheet
         open={Boolean(removeTarget)}
@@ -807,3 +1103,4 @@ export function AdminCheckinPage({
     </div>
   );
 }
+

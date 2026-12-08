@@ -12,7 +12,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { ThemeToggle } from '../../lib/theme';
+import { GlobalHeaderActions } from './GlobalHeaderActions';
 import { OfflineBanner } from '../ui/StateView';
 
 export interface NavItem {
@@ -150,7 +150,7 @@ export function AppShell({
             <div className="hidden lg:block" />
             <div className="flex items-center gap-2">
               {headerExtra}
-              <ThemeToggle />
+              <GlobalHeaderActions />
             </div>
           </div>
         </header>
