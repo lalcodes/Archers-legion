@@ -100,6 +100,6 @@ export const AuditLogSchema = z.object({
   actorUid: z.string().min(1).max(128),
   actorRole: z.enum(['admin', 'player', 'system']),
   targetPath: z.string().min(1).max(512),
-  metadata: z.record(z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+  metadata: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
 });
 export type AuditLogEntry = z.infer<typeof AuditLogSchema>;

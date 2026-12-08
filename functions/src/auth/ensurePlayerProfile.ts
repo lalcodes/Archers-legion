@@ -102,11 +102,15 @@ export const ensurePlayerProfile = onCall(
         if (!existingUid) {
           tx.update(playerRef, {
             uid: caller.uid,
+            historyBackfillComplete: false,
             updatedAt: FieldValue.serverTimestamp(),
           });
-          return { action: 'player_linked' as const };
+          return { action: 'player_linked' as const, needsBackfill: true };
         }
-        return { action: null };
+        return {
+          action: null,
+          needsBackfill: playerSnap.data()?.historyBackfillComplete !== true,
+        };
       }
 
       tx.set(playerRef, {
@@ -114,20 +118,18 @@ export const ensurePlayerProfile = onCall(
         phone: e164,
         uid: caller.uid,
         source: 'self',
+        historyBackfillComplete: false,
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
-      return { action: 'player_onboarded' as const };
+      return { action: 'player_onboarded' as const, needsBackfill: true };
     });
 
-    if (outcome.action) {
-      // Backfill playerUid on any open session check-ins created before the player logged in
-      const openSessionsSnap = await sportRef
-        .collection('sessions')
-        .where('status', '==', 'open')
-        .get();
+    if (outcome.needsBackfill) {
+      // Repair all historical check-ins and tournament entries for this verified phone.
+      const sessionsSnap = await sportRef.collection('sessions').get();
       await Promise.all(
-        openSessionsSnap.docs.map(async (sessDoc) => {
+        sessionsSnap.docs.map(async (sessDoc) => {
           const checkinRef = sessDoc.ref.collection('checkins').doc(playerId);
           const checkinSnap = await checkinRef.get();
           if (checkinSnap.exists && !checkinSnap.data()?.playerUid) {
@@ -139,6 +141,27 @@ export const ensurePlayerProfile = onCall(
         })
       );
 
+      const tournamentsSnap = await sportRef.collection('tournaments').get();
+      await Promise.all(
+        tournamentsSnap.docs.map(async (tournamentDoc) => {
+          const entryRef = tournamentDoc.ref.collection('entries').doc(playerId);
+          const entrySnap = await entryRef.get();
+          if (entrySnap.exists && !entrySnap.data()?.playerUid) {
+            await entryRef.update({
+              playerUid: caller.uid,
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          }
+        })
+      );
+
+      await playerRef.update({
+        historyBackfillComplete: true,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+
+    if (outcome.action) {
       await writeAuditLog({
         sportId,
         action: outcome.action,

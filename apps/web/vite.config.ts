@@ -3,9 +3,12 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const currentDir = fileURLToPath(new URL('.', import.meta.url));
 
 export default defineConfig({
-  envDir: resolve(__dirname, '../..'),
+  envDir: resolve(currentDir, '../..'),
   server: {
     allowedHosts: true,
   },
@@ -48,7 +51,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
-      '@archers-legion/shared': resolve(__dirname, '../../packages/shared/src/index.ts'),
+      '@archers-legion/shared': resolve(currentDir, '../../packages/shared/src/index.ts'),
     },
   },
 });

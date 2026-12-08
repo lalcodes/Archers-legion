@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  calculateTournamentAttemptCounts,
   calculateTournamentScoreCents,
   CreateTournamentInputSchema,
   evaluateTournamentAttempts,
@@ -78,7 +79,7 @@ describe('P5: Tournament Engine Table-Driven State Transitions', () => {
       expectedValid: false,
     },
     {
-      name: 'passing final tier sets completed even if rounds remain',
+      name: 'passing the final challenge with rounds remaining keeps that challenge active',
       totalRoundsPerDay: 5,
       targetDate: day1,
       history: [
@@ -89,7 +90,7 @@ describe('P5: Tournament Engine Table-Driven State Transitions', () => {
       expectedValid: true,
       expectedTierId: 't3',
       expectedRoundsLeft: 2,
-      expectedStatus: 'completed',
+      expectedStatus: 'active',
     },
     {
       name: 'attempt after completed is rejected',
@@ -98,6 +99,8 @@ describe('P5: Tournament Engine Table-Driven State Transitions', () => {
       history: [
         { tierId: 't1', date: day1, result: 'pass' },
         { tierId: 't2', date: day1, result: 'pass' },
+        { tierId: 't3', date: day1, result: 'fail' },
+        { tierId: 't3', date: day1, result: 'fail' },
         { tierId: 't3', date: day1, result: 'pass' },
       ],
       candidate: { tierId: 't3', date: day1, result: 'pass' },
@@ -115,7 +118,7 @@ describe('P5: Tournament Engine Table-Driven State Transitions', () => {
       expectedStatus: 'active',
     },
     {
-      name: 'multi-day carry-over resets daily rounds on day 2 while keeping tier 2',
+      name: 'multi-day carry-over resets daily rounds and completes on the exhausted final tier',
       totalRoundsPerDay: 1,
       targetDate: day2,
       history: [{ tierId: 't1', date: day1, result: 'pass' }],
@@ -123,7 +126,7 @@ describe('P5: Tournament Engine Table-Driven State Transitions', () => {
       expectedValid: true,
       expectedTierId: 't3',
       expectedRoundsLeft: 0,
-      expectedStatus: 'out_of_rounds_today',
+      expectedStatus: 'completed',
     },
   ])('$name', (tc) => {
     const res = evaluateTournamentAttempts(
@@ -161,6 +164,7 @@ describe('Tournament attempt-based score calculation', () => {
     const score = calculateTournamentScoreCents(attempts, scoreTiers);
     expect(score).toBe(450n);
     expect(formatTournamentScore(score)).toBe('4.5');
+    expect(calculateTournamentAttemptCounts(attempts)).toEqual({ passedCount: 3, failedCount: 0 });
   });
 
   it('formats zero and exact decimal totals without floating point artifacts', () => {

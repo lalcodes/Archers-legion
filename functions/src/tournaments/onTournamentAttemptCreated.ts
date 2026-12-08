@@ -1,6 +1,7 @@
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import {
   AttemptResult,
+  calculateTournamentAttemptCounts,
   evaluateTournamentAttempts,
 } from '@archers-legion/shared';
 import { db, FieldValue } from '../lib/firebase';
@@ -96,16 +97,17 @@ export const onTournamentAttemptCreated = onDocumentCreated(
         updatedAt: FieldValue.serverTimestamp(),
       });
 
-      const passedCount = acceptedAttempts.filter((a) => a.result === 'pass').length + (result === 'pass' ? 1 : 0);
-      const failedCount = acceptedAttempts.filter((a) => a.result === 'fail').length + (result === 'fail' ? 1 : 0);
+      const counts = calculateTournamentAttemptCounts([
+        ...acceptedAttempts,
+        { result },
+      ]);
 
       tx.update(entryRef, {
         currentTierId: evaluation.state.currentTierId,
         status: evaluation.state.status,
         staged: evaluation.state.staged,
         roundsUsedToday: evaluation.state.roundsUsedToday,
-        passedCount,
-        failedCount,
+        ...counts,
         updatedAt: FieldValue.serverTimestamp(),
       });
 

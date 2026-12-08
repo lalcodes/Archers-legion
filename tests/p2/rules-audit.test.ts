@@ -16,6 +16,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  writeBatch,
   updateDoc,
   deleteDoc,
   where,
@@ -158,11 +159,29 @@ describe('P2: Firestore Security Rules Audit (Sessions, Players, Sport Isolation
       // Tournament & entries
       await setDoc(doc(db, 'sports', 'archery', 'tournaments', 't1'), {
         name: 'Winter Cup',
-        startDate: '2026-12-07',
-        endDate: '2026-12-07',
+        date: '2026-12-07',
         totalRoundsPerDay: 5,
         status: 'live',
       });
+      await setDoc(doc(db, 'sports', 'archery', 'tournaments', 't2'), {
+        name: 'Spring Cup',
+        date: '2026-12-08',
+        totalRoundsPerDay: 3,
+        status: 'scheduled',
+      });
+      for (const tournamentId of ['t1', 't2']) {
+        await setDoc(
+          doc(db, 'sports', 'archery', 'tournaments', tournamentId, 'tiers', 'tier-1'),
+          {
+            orderIndex: 0,
+            name: 'First challenge',
+            ruleText: 'Complete the first challenge.',
+            points: 2,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          }
+        );
+      }
       await setDoc(
         doc(db, 'sports', 'archery', 'tournaments', 't1', 'entries', playerBId),
         {
@@ -173,6 +192,57 @@ describe('P2: Firestore Security Rules Audit (Sessions, Players, Sport Isolation
         }
       );
     });
+  });
+
+  it('locks tournament details and tiers after going live while allowing valid status transitions', async () => {
+    const adminDb = testEnv.authenticatedContext(archeryAdminUid).firestore();
+    const liveTournament = doc(adminDb, 'sports', 'archery', 'tournaments', 't1');
+    const scheduledTournament = doc(adminDb, 'sports', 'archery', 'tournaments', 't2');
+    const liveTier = doc(adminDb, 'sports', 'archery', 'tournaments', 't1', 'tiers', 'tier-1');
+    const scheduledTier = doc(adminDb, 'sports', 'archery', 'tournaments', 't2', 'tiers', 'tier-1');
+
+    const editBatch = writeBatch(adminDb);
+    editBatch.update(scheduledTournament, {
+      name: 'Updated Spring Cup',
+      updatedAt: serverTimestamp(),
+    });
+    editBatch.update(scheduledTier, {
+      points: 3,
+      updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(editBatch.commit());
+    await assertFails(updateDoc(scheduledTier, {
+      points: 4,
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(deleteDoc(scheduledTier));
+
+    await assertFails(updateDoc(liveTournament, {
+      name: 'Renamed after going live',
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(liveTier, {
+      points: 3,
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(deleteDoc(liveTier));
+    await assertFails(updateDoc(liveTournament, {
+      status: 'scheduled',
+      updatedAt: serverTimestamp(),
+    }));
+
+    await assertSucceeds(updateDoc(scheduledTournament, {
+      status: 'live',
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(scheduledTournament, {
+      name: 'Changed after transition',
+      updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(scheduledTournament, {
+      status: 'closed',
+      updatedAt: serverTimestamp(),
+    }));
   });
 
   it('prevents a player from reading another player’s profile, phone, check-ins, or entries', async () => {

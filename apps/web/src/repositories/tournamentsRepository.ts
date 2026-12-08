@@ -3,9 +3,11 @@ import {
   collectionGroup,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -116,31 +118,54 @@ export async function updateTournament(
   }
 ): Promise<void> {
   const { tiers, ...fields } = updates;
-  await updateDoc(
-    doc(db, sportScopedPath(sportId, 'tournaments', tournamentId)),
-    { ...fields, updatedAt: serverTimestamp() }
-  );
-  if (tiers && tiers.length > 0) {
-    const batch = writeBatch(db);
-    tiers.forEach((tier, idx) => {
-      const tierRef = tier.id
-        ? doc(db, sportScopedPath(sportId, 'tournaments', tournamentId, 'tiers', tier.id))
-        : doc(collection(db, sportScopedPath(sportId, 'tournaments', tournamentId, 'tiers')));
-      batch.set(
-        tierRef,
+  const tournamentRef = doc(db, sportScopedPath(sportId, 'tournaments', tournamentId));
+  const tiersCollection = collection(db, sportScopedPath(sportId, 'tournaments', tournamentId, 'tiers'));
+  const tierRefs = (tiers ?? []).map((tier) => ({
+    tier,
+    ref: tier.id
+      ? doc(db, sportScopedPath(sportId, 'tournaments', tournamentId, 'tiers', tier.id))
+      : doc(tiersCollection),
+  }));
+  const [initialTournament, existingTiers] = await Promise.all([
+    getDoc(tournamentRef),
+    tiers ? getDocs(query(tiersCollection)) : Promise.resolve(null),
+  ]);
+  if (!initialTournament.exists()) throw new Error('Tournament not found.');
+  const expectedUpdatedAt = initialTournament.data().updatedAt;
+
+  await runTransaction(db, async (transaction) => {
+    const currentTournament = await transaction.get(tournamentRef);
+    if (!currentTournament.exists()) throw new Error('Tournament not found.');
+    const currentUpdatedAt = currentTournament.data().updatedAt;
+    const unchanged = typeof expectedUpdatedAt?.isEqual === 'function'
+      ? expectedUpdatedAt.isEqual(currentUpdatedAt)
+      : expectedUpdatedAt === currentUpdatedAt;
+    if (!unchanged) throw new Error('Tournament changed while you were editing. Reload and try again.');
+
+    transaction.update(tournamentRef, { ...fields, updatedAt: serverTimestamp() });
+
+    if (!existingTiers) return;
+
+    const retainedTierIds = new Set(tierRefs.map(({ ref }) => ref.id));
+    existingTiers.docs.forEach((existingTier) => {
+      if (!retainedTierIds.has(existingTier.id)) transaction.delete(existingTier.ref);
+    });
+
+    tierRefs.forEach(({ tier, ref }, orderIndex) => {
+      transaction.set(
+        ref,
         {
-          orderIndex: idx,
+          orderIndex,
           name: tier.name,
           ruleText: tier.ruleText,
           points: TournamentPointsSchema.parse(tier.points),
-          createdAt: serverTimestamp(),
+          ...(tier.id ? {} : { createdAt: serverTimestamp() }),
           updatedAt: serverTimestamp(),
         },
         { merge: true }
       );
     });
-    await batch.commit();
-  }
+  });
 }
 
 export async function setTournamentStatus(
@@ -178,6 +203,21 @@ export function subscribeTournamentTiers(
       }))
     );
   });
+}
+
+export async function getTournamentTiers(
+  sportId: SportId,
+  tournamentId: string
+): Promise<TournamentTier[]> {
+  const tiersRef = collection(db, sportScopedPath(sportId, 'tournaments', tournamentId, 'tiers'));
+  const snap = await getDocs(query(tiersRef, orderBy('orderIndex', 'asc')));
+  return snap.docs.map((tierDoc) => ({
+    id: tierDoc.id,
+    orderIndex: Number(tierDoc.data().orderIndex ?? 0),
+    name: String(tierDoc.data().name ?? ''),
+    ruleText: String(tierDoc.data().ruleText ?? ''),
+    points: Number(tierDoc.data().points ?? 0),
+  }));
 }
 
 export function subscribeTournamentEntries(
@@ -230,8 +270,10 @@ export function subscribeTournamentAttempts(
       return {
         id: attemptDoc.id,
         tierId: String(data.tierId ?? ''),
+        date: String(data.date ?? ''),
         result: data.result as AttemptResult,
         rejected: typeof data.rejected === 'boolean' ? data.rejected : undefined,
+        rejectReason: typeof data.rejectReason === 'string' ? data.rejectReason : null,
         createdAt: data.createdAt,
       };
     }));
@@ -253,9 +295,9 @@ export async function recordTournamentAttempt(
   playerId: string,
   tierId: string,
   result: AttemptResult,
-  actorUid: string
+  actorUid: string,
+  attemptId = crypto.randomUUID()
 ): Promise<string> {
-  const attemptId = crypto.randomUUID();
   const date = new Date().toISOString().slice(0, 10);
   await setDoc(
     doc(

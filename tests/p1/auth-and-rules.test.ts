@@ -355,6 +355,14 @@ describe('P1: Auth, Roles, Deny-by-Default Rules, and Revocation', () => {
           createdAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
         });
+      for (const [sessionId, status] of [['open-session', 'open'], ['closed-session', 'closed']]) {
+        const sessionRef = adminDb.collection('sports').doc('archery').collection('sessions').doc(sessionId);
+        await sessionRef.set({ status });
+        await sessionRef.collection('checkins').doc('919876543219').set({ playerUid: null });
+      }
+      const tournamentRef = adminDb.collection('sports').doc('archery').collection('tournaments').doc('old-cup');
+      await tournamentRef.set({ status: 'closed' });
+      await tournamentRef.collection('entries').doc('919876543219').set({ playerUid: null });
 
       const signInRes = await fetch(
         `${AUTH_EMULATOR}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-api-key`,
@@ -454,6 +462,16 @@ describe('P1: Auth, Roles, Deny-by-Default Rules, and Revocation', () => {
         .doc('919876543219')
         .get();
       expect(linkedPlayer.data()?.uid).toBe(localId);
+      expect(linkedPlayer.data()?.historyBackfillComplete).toBe(true);
+
+      for (const sessionId of ['open-session', 'closed-session']) {
+        const linkedCheckin = await adminDb
+          .collection('sports').doc('archery').collection('sessions').doc(sessionId)
+          .collection('checkins').doc('919876543219').get();
+        expect(linkedCheckin.data()?.playerUid).toBe(localId);
+      }
+      const linkedEntry = await tournamentRef.collection('entries').doc('919876543219').get();
+      expect(linkedEntry.data()?.playerUid).toBe(localId);
 
       const memberDoc = await adminDb
         .collection('sports')

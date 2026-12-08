@@ -10,27 +10,28 @@
   ],
   "scripts": {
     "dev": "npm run dev --workspace=apps/web",
-    "build": "npm run build --workspace=packages/shared && npm run build --workspace=functions && npm run build --workspace=apps/web",
-    "emulators": "firebase emulators:start --import=./emulator-data --export-on-exit",
+    "build:functions:deploy": "npm run build --workspace=packages/shared && npm run build --workspace=functions && node scripts/prepare-functions-deploy.mjs",
+    "build": "npm run build:functions:deploy && npm run build --workspace=apps/web",
+    "emulators": "npm run build:functions:deploy && firebase emulators:start --import=./emulator-data --export-on-exit",
     "emulators:exec": "firebase emulators:exec",
     "seed": "npm run seed --workspace=functions",
     "test": "vitest run",
-    "test:rules": "firebase emulators:exec --only auth,firestore \"vitest run tests/rules\"",
-    "test:functions": "firebase emulators:exec --only auth,firestore,functions \"vitest run tests/functions\"",
-    "test:p1": "firebase emulators:exec --only auth,firestore,functions \"vitest run tests/p1\"",
+    "test:rules": "npm run build:functions:deploy && firebase emulators:exec --only auth,firestore \"vitest run tests/p2\"",
+    "test:functions": "npm run build:functions:deploy && firebase emulators:exec --only auth,firestore,functions \"vitest run tests/p4\"",
+    "test:p1": "npm run build:functions:deploy && firebase emulators:exec --only auth,firestore,functions \"vitest run tests/p1\"",
     "test:p2": "firebase emulators:exec --only auth,firestore \"vitest run tests/p2\"",
     "test:p2b": "vitest run tests/p2b",
-    "test:p3": "firebase emulators:exec --only auth,firestore,functions \"vitest run tests/p3\"",
-    "typecheck": "npm run typecheck --workspace=packages/shared && npm run typecheck --workspace=functions && npm run typecheck --workspace=apps/web"
+    "test:p3": "npm run build:functions:deploy && firebase emulators:exec --only auth,firestore,functions \"vitest run tests/p3\"",
+    "typecheck": "npm run typecheck --workspace=packages/shared && npm run build --workspace=packages/shared && npm run typecheck --workspace=functions && npm run typecheck --workspace=apps/web"
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^3.0.4",
-    "firebase-admin": "^13.0.0",
-    "firebase-tools": "^13.29.0",
-    "typescript": "^5.7.3",
-    "vitest": "^3.0.5"
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase-admin": "^14.6.0",
+    "firebase-tools": "^15.38.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.9.0"
   }
 }

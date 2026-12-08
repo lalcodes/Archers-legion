@@ -6,7 +6,10 @@ node_modules/
 # Build outputs
 dist/
 build/
-lib/
+apps/web/dist/
+functions/lib/
+functions/deploy/
+packages/shared/dist/
 *.tsbuildinfo
 
 # Environment & secrets

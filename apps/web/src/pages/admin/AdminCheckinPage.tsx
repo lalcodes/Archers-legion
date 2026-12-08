@@ -24,8 +24,10 @@ import {
   TournamentEntryRecord,
   TournamentAttemptRecord,
   TournamentRecord,
+  TournamentState,
   TournamentTier,
   calculateTournamentScoreCents,
+  evaluateTournamentAttempts,
   formatTournamentScore,
   toSentenceCase,
 } from '@archers-legion/shared';
@@ -104,10 +106,23 @@ export function AdminCheckinPage({
   const [tTiers, setTTiers] = useState<TournamentTier[]>([]);
   const [tEntries, setTEntries] = useState<TournamentEntryRecord[]>([]);
   const [tournamentAttempts, setTournamentAttempts] = useState<Record<string, TournamentAttemptRecord[]>>({});
+  const [attemptsLoaded, setAttemptsLoaded] = useState<Record<string, boolean>>({});
+  const [pendingAttempts, setPendingAttempts] = useState<Record<string, { id: string; name: string; result: string }>>({});
+  const [todayKey, setTodayKey] = useState(() => new Date().toISOString().slice(0, 10));
   const [players, setPlayers] = useState<PlayerRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useTransientFeedback<{ kind: 'success' | 'info' | 'error'; text: string }>();
   const [viewportWidth, setViewportWidth] = useState(() => typeof window === 'undefined' ? 1024 : window.innerWidth);
+
+  useEffect(() => {
+    const refreshToday = () => setTodayKey(new Date().toISOString().slice(0, 10));
+    const interval = window.setInterval(refreshToday, 60_000);
+    window.addEventListener('focus', refreshToday);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshToday);
+    };
+  }, []);
 
   const [floorFilter, setFloorFilter] = useState<'all' | 'waiting' | 'shooting' | 'done'>('all');
   const [adjustTarget, setAdjustTarget] = useState<{ playerId: string; name: string } | null>(null);
@@ -345,6 +360,7 @@ export function AdminCheckinPage({
 
   useEffect(() => {
     setTournamentAttempts({});
+    setAttemptsLoaded({});
     if (!tournamentIdForAttempts) return;
     const playerIds = JSON.parse(tournamentPlayerIdsKey) as string[];
     let active = true;
@@ -354,7 +370,10 @@ export function AdminCheckinPage({
         tournamentIdForAttempts,
         playerId,
         (attempts) => {
-          if (active) setTournamentAttempts((previous) => ({ ...previous, [playerId]: attempts }));
+          if (active) {
+            setTournamentAttempts((previous) => ({ ...previous, [playerId]: attempts }));
+            setAttemptsLoaded((previous) => ({ ...previous, [playerId]: true }));
+          }
         },
         () => setFeedback({ kind: 'error', text: 'Failed to load tournament scores.' })
       )
@@ -371,6 +390,57 @@ export function AdminCheckinPage({
       formatTournamentScore(calculateTournamentScoreCents(tournamentAttempts[entry.id] ?? [], tTiers)),
     ])
   ), [tEntries, tournamentAttempts, tTiers]);
+
+  const tournamentStatesToday = useMemo(() => {
+    const orderedTiers = tTiers.map(({ id, orderIndex }) => ({ id, orderIndex }));
+    if (orderedTiers.length === 0) return new Map<string, TournamentState>();
+    return new Map(tEntries.map((entry) => {
+      const acceptedAttempts = (tournamentAttempts[entry.id] ?? [])
+        .filter((attempt) => attempt.rejected === false)
+        .map(({ tierId, date, result }) => ({ tierId, date, result }));
+      const evaluation = evaluateTournamentAttempts(
+        orderedTiers,
+        selectedEvent?.kind === 'tournament' ? selectedEvent.tournament.totalRoundsPerDay : 1,
+        todayKey,
+        acceptedAttempts
+      );
+      return [entry.id, evaluation.valid ? evaluation.state : undefined] as const;
+    }).filter((item): item is readonly [string, TournamentState] => Boolean(item[1])));
+  }, [tEntries, tTiers, tournamentAttempts, selectedEvent, todayKey]);
+
+  const getTodayTournamentState = (entry: TournamentEntryRecord) =>
+    attemptsLoaded[entry.id] ? tournamentStatesToday.get(entry.id) : undefined;
+
+  useEffect(() => {
+    Object.entries(pendingAttempts).forEach(([playerId, pending]) => {
+      const result = tournamentAttempts[playerId]?.find((attempt) => attempt.id === pending.id);
+      if (!result || result.rejected === undefined) return;
+      if (result.rejected) {
+        cancelQueueAnimation();
+        setFeedback({
+          kind: 'error',
+          text: result.rejectReason || `${pending.name}'s attempt was rejected by the server.`,
+        });
+      } else {
+        const message = pending.result === 'stage'
+          ? `${pending.name} is now Shooting.`
+          : pending.result === 'unstage'
+            ? `${pending.name} moved back to Waiting.`
+            : pending.result === 'pass'
+              ? `${pending.name} passed the challenge.`
+              : pending.result === 'fail'
+                ? `${pending.name} did not pass the challenge.`
+                : `${pending.name}'s last attempt was undone.`;
+        setFeedback({ kind: pending.result === 'fail' ? 'info' : 'success', text: message });
+      }
+      setPendingAttempts((previous) => {
+        if (previous[playerId]?.id !== pending.id) return previous;
+        const next = { ...previous };
+        delete next[playerId];
+        return next;
+      });
+    });
+  }, [pendingAttempts, tournamentAttempts, setFeedback]);
 
   const playerMap = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
 
@@ -401,8 +471,12 @@ export function AdminCheckinPage({
   }, [checkins, floorFilter, playerMap]);
 
   const sortedTEntries = useMemo(() => {
-    const rank = (e: TournamentEntryRecord) =>
-      e.status === 'completed' || e.status === 'out_of_rounds_today' ? 2 : e.staged ? 0 : 1;
+    const rank = (e: TournamentEntryRecord) => {
+      const today = getTodayTournamentState(e);
+      const status = e.status === 'completed' ? e.status : today?.status ?? e.status;
+      const staged = today?.staged ?? e.staged;
+      return status === 'completed' || status === 'out_of_rounds_today' ? 2 : staged ? 0 : 1;
+    };
     return [...tEntries].sort((a, b) => {
       const ra = rank(a);
       const rb = rank(b);
@@ -414,21 +488,30 @@ export function AdminCheckinPage({
       }
       return (a.updatedAtMs ?? 0) - (b.updatedAtMs ?? 0);
     });
-  }, [tEntries, playerMap]);
+  }, [tEntries, playerMap, attemptsLoaded, tournamentStatesToday]);
 
-  const tournamentFilterCounts = useMemo(() => ({
-    all: tEntries.length,
-    waiting: tEntries.filter((e) => e.status === 'active' && !e.staged && (e.roundsUsedToday ?? 0) < (selectedEvent?.kind === 'tournament' ? selectedEvent.tournament.totalRoundsPerDay : 0)).length,
-    shooting: tEntries.filter((e) => e.status === 'active' && e.staged).length,
-    done: tEntries.filter((e) => e.status !== 'active' || (selectedEvent?.kind === 'tournament' && (e.roundsUsedToday ?? 0) >= selectedEvent.tournament.totalRoundsPerDay)).length,
-  }), [tEntries, selectedEvent]);
+  const tournamentFilterCounts = useMemo(() => {
+    const statusOf = (entry: TournamentEntryRecord) => {
+      const today = getTodayTournamentState(entry);
+      return entry.status === 'completed' ? entry.status : today?.status ?? entry.status;
+    };
+    const stagedOf = (entry: TournamentEntryRecord) => getTodayTournamentState(entry)?.staged ?? entry.staged;
+    return {
+      all: tEntries.length,
+      waiting: tEntries.filter((entry) => statusOf(entry) === 'active' && !stagedOf(entry)).length,
+      shooting: tEntries.filter((entry) => statusOf(entry) === 'active' && stagedOf(entry)).length,
+      done: tEntries.filter((entry) => statusOf(entry) !== 'active').length,
+    };
+  }, [tEntries, selectedEvent, attemptsLoaded, tournamentStatesToday]);
   const filteredTEntries = useMemo(() => sortedTEntries.filter((e) => {
-    const completed = e.status !== 'active' || (e.roundsUsedToday ?? 0) >= (selectedEvent?.kind === 'tournament' ? selectedEvent.tournament.totalRoundsPerDay : 0);
-    if (floorFilter === 'waiting') return !completed && !e.staged;
-    if (floorFilter === 'shooting') return !completed && e.staged;
+    const today = getTodayTournamentState(e);
+    const status = e.status === 'completed' ? e.status : today?.status ?? e.status;
+    const completed = status !== 'active';
+    if (floorFilter === 'waiting') return !completed && !(today?.staged ?? e.staged);
+    if (floorFilter === 'shooting') return !completed && (today?.staged ?? e.staged);
     if (floorFilter === 'done') return completed;
     return true;
-  }), [sortedTEntries, floorFilter, selectedEvent]);
+  }), [sortedTEntries, floorFilter, attemptsLoaded, tournamentStatesToday]);
 
   const queueStateSignature = selectedEvent?.kind === 'session'
     ? `session:${selectedEvent.id}:${floorFilter}:${filteredCheckins.map((c) => `${c.id}:${c.status}:${c.roundsPlayed}:${c.roundsRemaining}:${c.updatedAtMs ?? 0}`).join('|')}`
@@ -558,22 +641,23 @@ export function AdminCheckinPage({
     result: 'pass' | 'fail' | 'attempt_undo' | 'stage' | 'unstage'
   ) => {
     if (!user || !selectedEvent || selectedEvent.kind !== 'tournament') return;
+    if (pendingAttempts[entry.id]) return;
     if (result === 'pass' || result === 'unstage') beginQueueAnimation(entry.id);
     triggerHaptic(18);
+    const attemptId = crypto.randomUUID();
+    const playerName = playerMap.get(entry.id)?.name ?? entry.id;
+    setPendingAttempts((previous) => ({ ...previous, [entry.id]: { id: attemptId, name: playerName, result } }));
+    setFeedback({ kind: 'info', text: `Waiting for ${playerName}'s attempt to be confirmed…` });
     try {
-      await recordTournamentAttempt(activeSportId, selectedEvent.id, entry.id, entry.currentTierId, result, user.uid);
-      const message = result === 'stage'
-        ? `${playerMap.get(entry.id)?.name ?? entry.id} is now Shooting.`
-        : result === 'unstage'
-          ? `${playerMap.get(entry.id)?.name ?? entry.id} moved back to Waiting.`
-          : result === 'pass'
-            ? `${playerMap.get(entry.id)?.name ?? entry.id} passed the challenge.`
-            : result === 'fail'
-              ? `${playerMap.get(entry.id)?.name ?? entry.id} did not pass the challenge.`
-              : `${playerMap.get(entry.id)?.name ?? entry.id}'s last attempt was undone.`;
-      setFeedback({ kind: result === 'fail' ? 'info' : 'success', text: message });
+      await recordTournamentAttempt(activeSportId, selectedEvent.id, entry.id, entry.currentTierId, result, user.uid, attemptId);
     } catch (err) {
       cancelQueueAnimation();
+      setPendingAttempts((previous) => {
+        if (previous[entry.id]?.id !== attemptId) return previous;
+        const next = { ...previous };
+        delete next[entry.id];
+        return next;
+      });
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not update tournament progress.' });
     }
   };
@@ -584,12 +668,12 @@ export function AdminCheckinPage({
     try {
       if (target.kind === 'session' && selectedEvent.kind === 'session') {
         await undoLastRound(activeSportId, selectedEvent.id, target.playerId, user.uid);
+        setUndoTarget(null);
+        setFeedback({ kind: 'success', text: `Undid the last action for ${target.name}.` });
       } else if (target.kind === 'tournament' && selectedEvent.kind === 'tournament') {
-        const entry = target.entry;
-        await recordTournamentAttempt(activeSportId, selectedEvent.id, entry.id, entry.currentTierId, 'attempt_undo', user.uid);
+        await handleTournamentAttempt(target.entry, 'attempt_undo');
+        setUndoTarget(null);
       }
-      setUndoTarget(null);
-      setFeedback({ kind: 'success', text: `Undid the last action for ${target.name}.` });
     } catch (err) {
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not undo the last action.' });
     }
@@ -877,16 +961,20 @@ export function AdminCheckinPage({
                   const p = playerMap.get(entry.id);
                   const displayName = p?.name ?? entry.id;
                   const total = selectedEvent.tournament.totalRoundsPerDay;
-                  const finished = entry.roundsUsedToday ?? 0;
+                  const todayState = getTodayTournamentState(entry);
+                  const finished = todayState?.roundsUsedToday ?? entry.roundsUsedToday ?? 0;
                   const left = Math.max(0, total - finished);
+                  const statusToday = entry.status === 'completed' ? entry.status : todayState?.status ?? entry.status;
+                  const stagedToday = todayState?.staged ?? entry.staged;
                   const currentTierIdx = tTiers.findIndex(
                     (t) => t.id === entry.currentTierId
                   );
                   const isFinished =
-                    entry.status === 'completed' ||
-                    entry.status === 'out_of_rounds_today' ||
+                    statusToday === 'completed' ||
+                    statusToday === 'out_of_rounds_today' ||
                     left === 0;
-                  const disabled = entry.status !== 'active' || isFinished;
+                  const disabled = statusToday !== 'active' || isFinished;
+                  const attemptPending = Boolean(pendingAttempts[entry.id]);
 
                   return (
                     <FloorQueueCard id={entry.id} onNode={registerQueueNode} className="space-y-2.5 py-3">
@@ -898,14 +986,14 @@ export function AdminCheckinPage({
                           status={
                             isFinished
                               ? 'done'
-                              : entry.staged
+                              : stagedToday
                                 ? 'shooting'
                                 : 'waiting'
                           }
                           label={
                             isFinished
                               ? 'Completed'
-                              : entry.staged
+                              : stagedToday
                                 ? 'Shooting'
                                 : 'Waiting'
                           }
@@ -993,13 +1081,13 @@ export function AdminCheckinPage({
                       {/* Button order: Stage, Pass, Fail, Undo */}
                       <div className="floor-action-row">
                         <Button className="floor-action floor-action-required"
-                          variant={entry.staged ? 'primary' : 'secondary'}
+                          variant={stagedToday ? 'primary' : 'secondary'}
                           haptic
-                          disabled={disabled}
+                          disabled={disabled || attemptPending}
                           onClick={() =>
                             handleTournamentAttempt(
                               entry,
-                              entry.staged ? 'unstage' : 'stage'
+                              stagedToday ? 'unstage' : 'stage'
                             )
                           }
                         >
@@ -1007,20 +1095,21 @@ export function AdminCheckinPage({
                         </Button>
                         <Button className="floor-action floor-action-required"
                           haptic
-                          disabled={disabled || !entry.staged}
+                          disabled={disabled || !stagedToday || attemptPending}
                           onClick={() => handleTournamentAttempt(entry, 'pass')}
                         >
                           <Check className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="floor-action-label">Pass</span>
                         </Button>
                         <Button className="floor-action floor-action-required"
                           variant="danger"
-                          disabled={disabled || !entry.staged}
+                          disabled={disabled || !stagedToday || attemptPending}
                           onClick={() => handleTournamentAttempt(entry, 'fail')}
                         >
                           <XCircle className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="floor-action-label">Fail</span>
                         </Button>
                         <Button className="floor-action floor-action-optional"
                           variant="ghost"
+                          disabled={attemptPending}
                           onClick={() => setUndoTarget({ kind: 'tournament', entry, name: displayName })}
                           aria-label="Undo last attempt"
                           title={`Undo last attempt for ${displayName}`}

@@ -65,9 +65,29 @@ export interface TournamentTier {
 export interface TournamentAttemptRecord {
   id: string;
   tierId: string;
+  date: string;
   result: AttemptResult;
   rejected?: boolean;
+  rejectReason?: string | null;
   createdAt?: unknown;
+}
+
+export function calculateTournamentAttemptCounts(
+  attempts: ReadonlyArray<Pick<TournamentAttemptInput, 'result'> & { rejected?: boolean }>
+): { passedCount: number; failedCount: number } {
+  const effectiveAttempts: Array<'pass' | 'fail'> = [];
+  for (const attempt of attempts) {
+    if (attempt.rejected === true) continue;
+    if (attempt.result === 'pass' || attempt.result === 'fail') {
+      effectiveAttempts.push(attempt.result);
+    } else if (attempt.result === 'attempt_undo') {
+      effectiveAttempts.pop();
+    }
+  }
+  return {
+    passedCount: effectiveAttempts.filter((result) => result === 'pass').length,
+    failedCount: effectiveAttempts.filter((result) => result === 'fail').length,
+  };
 }
 
 function pointsToCents(points: number): bigint {
@@ -158,7 +178,7 @@ export interface TournamentState {
 
 /**
  * Pure Section 11 tournament state machine:
- * - Pass -> next tier; last-tier pass -> `completed`
+ * - Pass -> next tier; using the final daily round on the last tier -> `completed`
  * - Fail -> same tier
  * - Consumes 1 daily round per pass/fail; `roundsLeftToday == 0` -> `out_of_rounds_today`
  * - `attempt_undo` reverses the most recent non-undone pass/fail attempt

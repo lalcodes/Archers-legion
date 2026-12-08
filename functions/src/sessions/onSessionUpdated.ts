@@ -21,22 +21,27 @@ export const onSessionUpdated = onDocumentUpdated(
     const checkinsSnap = await event.data!.after.ref.collection('checkins').get();
     await Promise.all(
       checkinsSnap.docs.map(async (checkinDoc) => {
-        const eventsSnap = await checkinDoc.ref
-          .collection('events')
-          .orderBy('createdAt', 'asc')
-          .get();
-
-        const acceptedEvents = eventsSnap.docs
-          .filter((d) => d.data().rejected === false)
-          .map((d) => ({
-            type: d.data().type as RoundEventType,
-            delta: (d.data().delta as number | null) ?? null,
-          }));
-
-        const evaluation = evaluateRoundEvents(newRoundsPerPlayer, acceptedEvents);
+        const sessionRef = event.data!.after.ref;
         await db.runTransaction(async (tx) => {
+          const [currentSession, currentCheckin, eventsSnap] = await Promise.all([
+            tx.get(sessionRef),
+            tx.get(checkinDoc.ref),
+            tx.get(checkinDoc.ref.collection('events').orderBy('createdAt', 'asc')),
+          ]);
+          if (!currentSession.exists || !currentCheckin.exists) return;
+
+          const currentRoundsPerPlayer = Number(currentSession.data()?.roundsPerPlayer ?? 0);
+          if (currentRoundsPerPlayer < 1) return;
+          const acceptedEvents = eventsSnap.docs
+            .filter((d) => d.data().rejected === false)
+            .map((d) => ({
+              type: d.data().type as RoundEventType,
+              delta: (d.data().delta as number | null) ?? null,
+            }));
+          const evaluation = evaluateRoundEvents(currentRoundsPerPlayer, acceptedEvents);
+
           tx.update(checkinDoc.ref, {
-            roundsAllotted: newRoundsPerPlayer,
+            roundsAllotted: currentRoundsPerPlayer,
             roundsPlayed: evaluation.state.roundsPlayed,
             roundsRemaining: evaluation.state.roundsRemaining,
             status: evaluation.state.status,

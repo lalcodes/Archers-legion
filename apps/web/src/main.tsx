@@ -6,6 +6,7 @@ import { ThemeProvider } from './lib/theme';
 import { SportProfileProvider } from './modules/SportProfileContext';
 import { AuthProvider } from './lib/auth';
 import { App } from './App';
+import { clearLegacyFirestoreCache } from './lib/firebase';
 
 class ErrorBoundary extends Component<
   { children: ReactNode },
@@ -36,16 +37,18 @@ class ErrorBoundary extends Component<
   }
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <ThemeProvider>
-        <SportProfileProvider>
-          <AuthProvider>
-            <App />
-          </AuthProvider>
-        </SportProfileProvider>
-      </ThemeProvider>
+void clearLegacyFirestoreCache.finally(() => {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <ErrorBoundary>
+        <ThemeProvider>
+          <SportProfileProvider>
+            <AuthProvider>
+              <App />
+            </AuthProvider>
+          </SportProfileProvider>
+        </ThemeProvider>
     </ErrorBoundary>
-  </StrictMode>
-);
+    </StrictMode>
+  );
+});

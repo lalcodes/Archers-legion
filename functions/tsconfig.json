@@ -1,6 +1,8 @@
 {
   "compilerOptions": {
-    "module": "commonjs",
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "rootDir": "./src",
     "noImplicitReturns": true,
     "noUnusedLocals": true,
     "outDir": "lib",

@@ -18,15 +18,19 @@ import {
 import {
   formatDateDDMMYYYY,
   TournamentEntryRecord,
+  TournamentAttemptRecord,
   TournamentRecord,
   TournamentStatus,
   TournamentTier,
+  calculateTournamentAttemptCounts,
 } from '@archers-legion/shared';
 import { useSportProfile } from '../../modules/SportProfileContext';
 import {
   createTournament,
+  getTournamentTiers,
   setTournamentStatus,
   subscribeTournamentEntries,
+  subscribeTournamentAttempts,
   subscribeTournaments,
   subscribeTournamentTiers,
   updateTournament,
@@ -98,9 +102,12 @@ export function AdminTournamentsPage({
   const [selectedId, setSelectedId] = useState<string>('');
   const [tiers, setTiers] = useState<TournamentTier[]>([]);
   const [entries, setEntries] = useState<TournamentEntryRecord[]>([]);
+  const [attemptsByPlayer, setAttemptsByPlayer] = useState<Record<string, TournamentAttemptRecord[]>>({});
+  const [attemptsLoadedByPlayer, setAttemptsLoadedByPlayer] = useState<Record<string, boolean>>({});
   const [players, setPlayers] = useState<Array<{ id: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
   const cardsRef = useRef<HTMLDivElement | null>(null);
+  const editLoadId = useRef(0);
   const [cardIndex, setCardIndex] = useState(0);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -158,6 +165,32 @@ export function AdminTournamentsPage({
     };
   }, [activeSportId, selectedId]);
 
+  const entryIdsKey = JSON.stringify(entries.map((entry) => entry.id).sort());
+  useEffect(() => {
+    setAttemptsByPlayer({});
+    setAttemptsLoadedByPlayer({});
+    if (!selectedId || entries.length === 0) return;
+    let active = true;
+    const entryIds = JSON.parse(entryIdsKey) as string[];
+    const unsubscribers = entryIds.map((playerId) => subscribeTournamentAttempts(
+      activeSportId,
+      selectedId,
+      playerId,
+      (attempts) => {
+        if (!active) return;
+        setAttemptsByPlayer((previous) => ({ ...previous, [playerId]: attempts }));
+        setAttemptsLoadedByPlayer((previous) => ({ ...previous, [playerId]: true }));
+      },
+      () => {
+        if (active) setAttemptsLoadedByPlayer((previous) => ({ ...previous, [playerId]: true }));
+      }
+    ));
+    return () => {
+      active = false;
+      unsubscribers.forEach((unsubscribe) => unsubscribe());
+    };
+  }, [activeSportId, selectedId, entryIdsKey]);
+
   useEffect(() => {
     if (!viewTournament) {
       setViewTiers([]);
@@ -194,6 +227,13 @@ export function AdminTournamentsPage({
   }, [sortedTournaments.map((t) => t.id).join('|')]);
 
   const tierMap = useMemo(() => new Map(tiers.map((t) => [t.id, t])), [tiers]);
+  const attemptCountsByPlayer = useMemo(() => new Map(entries.map((entry) => [
+    entry.id,
+    calculateTournamentAttemptCounts(
+      (attemptsByPlayer[entry.id] ?? []).filter((attempt) => attempt.rejected === false)
+    ),
+  ])), [entries, attemptsByPlayer]);
+  const attemptsReadyForReport = entries.every((entry) => attemptsLoadedByPlayer[entry.id]);
   const maximumPoints = customTiers.reduce((sum, tier) => sum + Math.max(0, Number(tier.points) || 0), 0);
   const playerMap = useMemo(() => new Map(players.map((player) => [player.id, player])), [players]);
 
@@ -214,6 +254,8 @@ export function AdminTournamentsPage({
   }, [entries, playerMap]);
 
   const openCreate = () => {
+    editLoadId.current += 1;
+    setBusy(false);
     setEditingTournament(null);
     setName('');
     setEventDate(new Date().toISOString().slice(0, 10));
@@ -223,19 +265,32 @@ export function AdminTournamentsPage({
     setCreateOpen(true);
   };
 
-  const openEdit = (t: TournamentRecord) => {
+  const openEdit = async (t: TournamentRecord) => {
+    const requestId = ++editLoadId.current;
+    setBusy(true);
+    setFormError(null);
+    try {
+      const tournamentTiers = await getTournamentTiers(activeSportId, t.id);
+      if (requestId !== editLoadId.current) return;
+
     setEditingTournament(t);
     setSelectedId(t.id);
     setName(t.name);
     setEventDate(t.date);
     setRoundsPerDay(String(t.totalRoundsPerDay));
-    setFormError(null);
     setCustomTiers(
-      tiers.length > 0
-        ? tiers.map((tr) => ({ id: tr.id, name: tr.name, ruleText: tr.ruleText, points: formatPointsInput(tr.points ?? 0) }))
+      tournamentTiers.length > 0
+        ? tournamentTiers.map((tr) => ({ id: tr.id, name: tr.name, ruleText: tr.ruleText, points: formatPointsInput(tr.points ?? 0) }))
         : [{ name: '', ruleText: '', points: '0' }]
     );
     setCreateOpen(true);
+    } catch (err) {
+      if (requestId === editLoadId.current) {
+        setFormError(err instanceof Error ? err.message : 'Could not load tournament details.');
+      }
+    } finally {
+      if (requestId === editLoadId.current) setBusy(false);
+    }
   };
 
   const handleSave = async (e: FormEvent) => {
@@ -251,9 +306,17 @@ export function AdminTournamentsPage({
       setFormError('Enter a valid number of rounds per player (1–100).');
       return;
     }
+    const validTiers = customTiers.filter((t) => t.name.trim() && t.ruleText.trim()).map((tier) => ({ ...tier, points: Number.isFinite(Number(tier.points)) && Number(tier.points) !== 0 ? Number(Number(tier.points).toFixed(2)) : 0, name: toSentenceCase(tier.name), ruleText: toSentenceCase(tier.ruleText) }));
+    if (validTiers.length === 0) {
+      setFormError('Add at least one complete challenge before saving.');
+      return;
+    }
+    if (validTiers.length > parsedRounds) {
+      setFormError('The number of challenges cannot exceed rounds per player.');
+      return;
+    }
     setBusy(true);
     try {
-      const validTiers = customTiers.filter((t) => t.name.trim() && t.ruleText.trim()).map((tier) => ({ ...tier, points: Number.isFinite(Number(tier.points)) && Number(tier.points) !== 0 ? Number(Number(tier.points).toFixed(2)) : 0, name: toSentenceCase(tier.name), ruleText: toSentenceCase(tier.ruleText) }));
       if (editingTournament) {
         await updateTournament(activeSportId, editingTournament.id, {
           name: cleanName,
@@ -271,6 +334,8 @@ export function AdminTournamentsPage({
         setSelectedId(id);
       }
       setCreateOpen(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Could not save the tournament.');
     } finally {
       setBusy(false);
     }
@@ -402,7 +467,7 @@ export function AdminTournamentsPage({
                 <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-2)]">
                   <Calendar className="h-4 w-4" aria-hidden="true" />
                   <span>{formatDateDDMMYYYY(activeTournament.date)}</span>
-                  {activeTournament.status === 'closed' ? <Button variant="secondary" onClick={() => void generateTournamentReportPdf({ tournament: activeTournament, tiers, entries, playerNames: new Map(players.map((p) => [p.id, p.name])) })}><FileText className="h-4 w-4" aria-hidden="true" />Report</Button> : null}
+                  {activeTournament.status === 'closed' ? <Button variant="secondary" disabled={!attemptsReadyForReport} onClick={() => void generateTournamentReportPdf({ tournament: activeTournament, tiers, entries: entries.map((entry) => ({ ...entry, ...attemptCountsByPlayer.get(entry.id) })), playerNames: new Map(players.map((p) => [p.id, p.name])) })}><FileText className="h-4 w-4" aria-hidden="true" />{attemptsReadyForReport ? 'Report' : 'Loading…'}</Button> : null}
                 </div>
               </div>
 
@@ -420,8 +485,9 @@ export function AdminTournamentsPage({
                     const finished = entry.roundsUsedToday ?? 0;
                     const total = activeTournament.totalRoundsPerDay;
                     const left = Math.max(0, total - finished);
-                    const passed = entry.passedCount ?? 0;
-                    const failed = entry.failedCount ?? 0;
+                    const attemptCounts = attemptCountsByPlayer.get(entry.id);
+                    const passed = attemptCounts?.passedCount ?? entry.passedCount ?? 0;
+                    const failed = attemptCounts?.failedCount ?? entry.failedCount ?? 0;
                     const totalAttempts = passed + failed;
                     const successRate =
                       totalAttempts > 0 ? Math.round((passed / totalAttempts) * 100) : 0;
@@ -551,7 +617,7 @@ export function AdminTournamentsPage({
       {/* Create / Edit Tournament Sheet */}
       <BottomSheet
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => { editLoadId.current += 1; setCreateOpen(false); }}
         title={editingTournament ? 'Edit Tournament' : 'Create Tournament'}
       >
         <form onSubmit={handleSave} className="space-y-4">
@@ -694,7 +760,7 @@ export function AdminTournamentsPage({
           </div>
 
           <div className="flex justify-end gap-2">
-            <CancelFormButton onDiscard={() => setCreateOpen(false)} />
+            <CancelFormButton onDiscard={() => { editLoadId.current += 1; setCreateOpen(false); }} />
             <Button type="submit" haptic disabled={busy}>
               {editingTournament ? 'Save Changes' : 'Create'}
             </Button>

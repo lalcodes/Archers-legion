@@ -102,7 +102,7 @@ This document is maintained incrementally across each build phase (Section 13 & 
 ### P6 Checklist & Controls Verified
 
 1. **Idempotent offline replays:** Every round event (`roundsRepository.ts`) and tournament attempt (`tournamentsRepository.ts`) uses a client-generated `crypto.randomUUID()` document ID; `onRoundEventCreated` and `onTournamentAttemptCreated` check `typeof data.rejected === 'boolean'` inside a transaction so replayed writes are never applied twice.
-2. **Logout cache & persistence cleanup:** `signOutAndClear()` in `apps/web/src/lib/auth.tsx` signs out, calls `terminate(db)` + `clearIndexedDbPersistence(db)`, and deletes all `window.caches` entries to prevent cross-user data leakage on shared devices.
+2. **Logout cache & persistence:** Firestore uses `memoryLocalCache()` in `apps/web/src/lib/firebase.ts`; private Firestore documents are not persisted to IndexedDB by this app. Startup attempts `clearIndexedDbPersistence()` to remove legacy cache from earlier versions, and Firebase auth sign-out reloads other tabs so in-memory records are discarded. Service-worker cache entries are only app-shell assets. The Firestore clear API is best-effort cleanup, not a guarantee of secure physical erasure.
 3. **Service worker caching rules:** `apps/web/vite.config.ts` sets `runtimeCaching: []` and precaches only static app-shell assets (`js`, `css`, `html`, `svg`, `png`, `woff2`)—no authenticated Firestore/Functions/Auth responses are cached by Workbox.
 4. **Offline & sync UX:** `useOnlineStatus()` + `OfflineBanner` + Firestore `hasPendingWrites` (`Pending sync…` / `Synced`) + `fromCache` hints on `PlayerHomePage`.
 

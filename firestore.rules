@@ -44,6 +44,17 @@ service cloud.firestore {
         && sessionDoc(sportId, sessionId).data.status == 'open';
     }
 
+    function isTournamentScheduled(sportId, tournamentId) {
+      let tournamentPath = /databases/$(database)/documents/sports/$(sportId)/tournaments/$(tournamentId);
+      return exists(tournamentPath) && get(tournamentPath).data.status == 'scheduled';
+    }
+
+    function isAtomicScheduledTournamentEdit(sportId, tournamentId) {
+      let tournamentPath = /databases/$(database)/documents/sports/$(sportId)/tournaments/$(tournamentId);
+      return getAfter(tournamentPath).data.status == 'scheduled'
+        && getAfter(tournamentPath).data.updatedAt == request.time;
+    }
+
     // Global user identity: users/{uid}
     match /users/{uid} {
       allow get: if isSignedIn() && request.auth.uid == uid;
@@ -242,14 +253,28 @@ service cloud.firestore {
           ])
           && isValidString(request.resource.data.name, 1, 80)
           && request.resource.data.date is string
-          && request.resource.data.status in ['scheduled', 'live', 'closed', 'cancelled']
-          && request.resource.data.updatedAt == request.time;
+          && request.resource.data.totalRoundsPerDay is int
+          && request.resource.data.totalRoundsPerDay >= 1
+          && request.resource.data.totalRoundsPerDay <= 100
+          && request.resource.data.updatedAt == request.time
+          && (
+            (resource.data.status == 'scheduled'
+              && request.resource.data.status == 'scheduled')
+            || (resource.data.status == 'scheduled'
+              && request.resource.data.status in ['live', 'cancelled']
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']))
+            || (resource.data.status == 'live'
+              && request.resource.data.status == 'closed'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']))
+          );
 
         allow delete: if false;
 
         match /tiers/{tierId} {
           allow read: if isActiveMember(sportId);
           allow create, update: if isSportAdmin(sportId)
+            && isTournamentScheduled(sportId, tournamentId)
+            && isAtomicScheduledTournamentEdit(sportId, tournamentId)
             && request.resource.data.keys().hasOnly(['orderIndex', 'name', 'ruleText', 'points', 'createdAt', 'updatedAt'])
             && request.resource.data.orderIndex is int
             && request.resource.data.orderIndex >= 0
@@ -258,7 +283,9 @@ service cloud.firestore {
             && isValidString(request.resource.data.ruleText, 1, 240)
             && request.resource.data.points is number
             && request.resource.data.updatedAt == request.time;
-          allow delete: if false;
+          allow delete: if isSportAdmin(sportId)
+            && isTournamentScheduled(sportId, tournamentId)
+            && isAtomicScheduledTournamentEdit(sportId, tournamentId);
         }
 
         // Entries: derived fields (currentTierId, status) written ONLY by Functions

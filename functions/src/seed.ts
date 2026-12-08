@@ -4,15 +4,35 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { SportIdSchema } from '@archers-legion/shared';
 
 async function seed(): Promise<void> {
+  const firestoreEmulator = process.env.FIRESTORE_EMULATOR_HOST;
+  const authEmulator = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+  const usingEmulators = Boolean(firestoreEmulator && authEmulator);
+  if (Boolean(firestoreEmulator) !== Boolean(authEmulator)) {
+    throw new Error('Set both Firebase Auth and Firestore emulator hosts before seeding.');
+  }
+
+  if (!usingEmulators) {
+    if (process.env.SEED_ALLOW_NON_EMULATOR !== 'true') {
+      throw new Error(
+        'Seeding is emulator-only by default. To seed a development project, explicitly set SEED_ALLOW_NON_EMULATOR=true and GCLOUD_PROJECT.'
+      );
+    }
+    if (!process.env.GCLOUD_PROJECT?.trim()) {
+      throw new Error('GCLOUD_PROJECT is required when seeding outside the emulators.');
+    }
+    console.warn(`Non-emulator seed explicitly enabled for project '${process.env.GCLOUD_PROJECT}'.`);
+  }
+
   const projectId =
     process.env.GCLOUD_PROJECT ||
     process.env.FIREBASE_PROJECT_ID ||
     'archers-legion-dev';
 
-  const adminEmail =
-    process.env.SEED_ADMIN_EMAIL || 'admin@archerslegion.local';
-  const adminPassword =
-    process.env.SEED_ADMIN_PASSWORD || 'ChangeMe!StrongPass2026';
+  const adminEmail = process.env.SEED_ADMIN_EMAIL?.trim();
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+  if (!adminEmail || !adminPassword) {
+    throw new Error('Set SEED_ADMIN_EMAIL and a unique SEED_ADMIN_PASSWORD before seeding.');
+  }
   const adminName = process.env.SEED_ADMIN_NAME || 'Range Admin';
   const sportId = SportIdSchema.parse(process.env.SEED_SPORT_ID || 'archery');
 

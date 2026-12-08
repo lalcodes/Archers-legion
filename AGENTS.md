@@ -13,20 +13,19 @@ Archers Legion is a mobile-first React Progressive Web App for sports training a
 - Root Firebase configuration, `firestore.rules`, and `firestore.indexes.json` configure emulators/deployment and database access.
 - `docs/ADDING_A_SPORT.md`, `DECISIONS.md`, and `SECURITY_ASSESSMENT.md` contain design and security guidance. Read these before changing related behavior.
 
-Typical data flow: the web app authenticates with Firebase Auth, reads the active sport's membership and scoped Firestore data, and subscribes to live updates. Admin actions write validated session/check-in/round/tournament data through repositories or callable Functions. Firestore Rules authorize direct client access; Cloud Functions process trusted onboarding and append-only event records, update derived counts transactionally, and write audit records. Player pages query records scoped to the signed-in UID and sport. Firestore persistence and the service worker support offline use; authenticated API responses must not be added to service worker caching.
+Typical data flow: the web app authenticates with Firebase Auth, reads the active sport's membership and scoped Firestore data, and subscribes to live updates. Admin actions write validated session/check-in/round/tournament data through repositories or callable Functions. Firestore Rules authorize direct client access; Cloud Functions process trusted onboarding and append-only event records, update derived counts transactionally, and write audit records. Player pages query records scoped to the signed-in UID and sport. Firestore uses memory-only web caching to prevent private records from persisting between users; the service worker caches only app-shell assets.
 
 ## Prerequisites and commands
 
-- Node.js 20 or newer; Java 17 or newer for Firebase emulators.
+- Node.js 22.9 or newer (Cloud Functions runtime Node 22); Java 17 or newer for Firebase emulators.
 - Install dependencies from the repository root with `npm install` (CI uses `npm ci`).
-- Copy `.env.example` to `.env`; use emulator settings for local development. Never commit `.env` or real credentials. The seed script can create/update an admin, so run it only against the intended emulator or explicitly configured development project.
+- Copy `.env.example` to `.env`; use emulator settings for local development. Set a unique `SEED_ADMIN_PASSWORD` of at least 12 characters before seeding. Never commit `.env` or real credentials. The seed script requires both Auth and Firestore emulator hosts, unless explicitly authorized for a development project.
 - `npm run build`: build shared package, Functions, and web app.
 - `npm run typecheck`: type-check all workspaces.
 - `npm run dev`: start the Vite web development server.
 - `npm run emulators`: start Auth, Firestore, Functions, and Hosting emulators (plus the Emulator UI).
 - Seed while emulators are running (PowerShell): `$env:FIRESTORE_EMULATOR_HOST='127.0.0.1:8080'; $env:FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:9099'; npm run seed`. Configure the seed account through `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, and `SEED_ADMIN_NAME` in local environment; seed passwords must be at least 12 characters.
-- `npm test`: run all Vitest tests that do not require emulator orchestration. Phase scripts include `npm run test:p1`, `npm run test:p2`, `npm run test:p2b`, and `npm run test:p3`; `tests/p4` and `tests/p5` can be run with `npx vitest run tests/p4` and `npx vitest run tests/p5`. Emulator-dependent suites require the corresponding Firebase emulators.
-- The README's `npm run test:p1` is the documented emulator security test entry point. `package.json` also has `test:rules` and `test:functions` scripts whose paths (`tests/rules`, `tests/functions`) do not match the current `tests/p*` layout; do not rely on these without correcting them.
+- `npm test`: runs all discovered suites and requires Auth, Firestore, and Functions emulators for emulator-backed tests. `npm run test:p1`, `npm run test:p2`, `npm run test:p3`, and `npm run test:functions` orchestrate their required emulators. `npm run test:p2b` and `npx vitest run tests/p5` are emulator-independent.
 
 ## Conventions
 
