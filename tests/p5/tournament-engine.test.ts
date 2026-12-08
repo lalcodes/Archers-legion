@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
+  calculateTournamentScoreCents,
+  CreateTournamentInputSchema,
   evaluateTournamentAttempts,
+  formatTournamentScore,
   TournamentAttemptInput,
 } from '@archers-legion/shared';
 
@@ -136,5 +139,49 @@ describe('P5: Tournament Engine Table-Driven State Transitions', () => {
       expect(res.state.roundsLeftToday).toBe(tc.expectedRoundsLeft);
       expect(res.state.status).toBe(tc.expectedStatus);
     }
+  });
+});
+
+describe('Tournament attempt-based score calculation', () => {
+  const scoreTiers = [
+    { id: 'first', points: 5 },
+    { id: 'last', points: -0.25 },
+    { id: 'third', points: 2.5 },
+  ];
+
+  it('counts every accepted pass, ignores fails, and reverses only the latest attempt', () => {
+    const attempts = [
+      { tierId: 'first', result: 'pass' as const, rejected: false },
+      { tierId: 'last', result: 'pass' as const, rejected: false },
+      { tierId: 'last', result: 'fail' as const, rejected: false },
+      { tierId: 'last', result: 'attempt_undo' as const, rejected: false },
+      { tierId: 'last', result: 'pass' as const, rejected: false },
+      { tierId: 'third', result: 'pass' as const, rejected: true },
+    ];
+    const score = calculateTournamentScoreCents(attempts, scoreTiers);
+    expect(score).toBe(450n);
+    expect(formatTournamentScore(score)).toBe('4.5');
+  });
+
+  it('formats zero and exact decimal totals without floating point artifacts', () => {
+    expect(formatTournamentScore(calculateTournamentScoreCents([], scoreTiers))).toBe('0');
+    expect(formatTournamentScore(calculateTournamentScoreCents([
+      { tierId: 'first', result: 'pass', rejected: false },
+      { tierId: 'last', result: 'pass', rejected: false },
+    ], scoreTiers))).toBe('4.75');
+  });
+
+  it('defaults missing challenge points to zero and rejects more than two decimals', () => {
+    const base = {
+      name: 'Cup',
+      date: '2026-12-08',
+      totalRoundsPerDay: 1,
+      tiers: [{ name: 'Final', ruleText: 'Pass the challenge.' }],
+    };
+    expect(CreateTournamentInputSchema.parse(base).tiers[0].points).toBe(0);
+    expect(CreateTournamentInputSchema.safeParse({
+      ...base,
+      tiers: [{ ...base.tiers[0], points: 1.234 }],
+    }).success).toBe(false);
   });
 });

@@ -177,9 +177,9 @@ export function PlayerHomePage() {
           <div className="grid gap-3 md:grid-cols-2">
             {sessions.map((s) => (
               <Card key={s.id}>
-                <CardHeader>
-                  <div>
-                    <div className="font-bold">{s.date}</div>
+                <CardHeader className="min-w-0 gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-bold">{s.date}</div>
                     <div className="text-sm text-[var(--text-muted)]">
                       {s.startTime} – {s.endTime} · {s.roundsPerPlayer}{' '}
                       {terminology.playUnitPlural}

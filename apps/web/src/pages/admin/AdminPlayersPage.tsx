@@ -1,3 +1,4 @@
+import { CancelFormButton } from '../../components/ui/ConfirmDialog';
 import {
   lazy,
   Suspense,
@@ -35,6 +36,7 @@ import {
 } from '../../repositories/checkinRepository';
 import { Card, CardContent, CardHeader } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { CenteredDialog } from '../../components/ui/CenteredDialog';
 import { StatusChip } from '../../components/ui/StatusChip';
 import { BottomSheet } from '../../components/ui/BottomSheet';
 import { Skeleton, StateView } from '../../components/ui/StateView';
@@ -583,9 +585,7 @@ export function AdminPlayersPage() {
             />
           </div>
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setWalkInOpen(false)}>
-              Cancel
-            </Button>
+            <CancelFormButton onDiscard={() => setWalkInOpen(false)} />
             <Button type="submit" haptic disabled={busy}>
               Add &amp; Admit
             </Button>
@@ -612,9 +612,7 @@ export function AdminPlayersPage() {
             className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] p-3 font-mono text-xs"
           />
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setCsvOpen(false)}>
-              Cancel
-            </Button>
+            <CancelFormButton onDiscard={() => setCsvOpen(false)} />
             <Button type="submit" disabled={busy}>
               Import Tickets
             </Button>
@@ -623,7 +621,7 @@ export function AdminPlayersPage() {
       </BottomSheet>
 
       {/* Remove Confirmation Dialog */}
-      <BottomSheet
+      <CenteredDialog
         open={Boolean(removeTarget)}
         onClose={() => setRemoveTarget(null)}
         title={
@@ -631,35 +629,37 @@ export function AdminPlayersPage() {
             ? 'Remove Registered Player?'
             : 'Remove Player from Event?'
         }
+        actions={(
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setRemoveTarget(null)}>
+              No
+            </Button>
+            <Button
+              variant="danger"
+              onClick={async () => {
+                if (!removeTarget) return;
+                const fn = httpsCallable(functions, 'adminRemoveFromEvent');
+                await fn({
+                  sportId: activeSportId,
+                  targetType: removeTarget.targetType,
+                  eventId: removeTarget.eventId,
+                  playerId: removeTarget.playerId,
+                });
+                if (removeTarget.targetType === 'registered_player') {
+                  await refreshPlayers();
+                }
+                setRemoveTarget(null);
+              }}
+            >
+              Remove
+            </Button>
+          </div>
+        )}
       >
         <p className="text-sm text-[var(--text-muted)]">
           Are you sure you want to remove <strong>{removeTarget?.name}</strong>?
         </p>
-        <div className="mt-4 flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setRemoveTarget(null)}>
-            Cancel
-          </Button>
-          <Button
-            variant="danger"
-            onClick={async () => {
-              if (!removeTarget) return;
-              const fn = httpsCallable(functions, 'adminRemoveFromEvent');
-              await fn({
-                sportId: activeSportId,
-                targetType: removeTarget.targetType,
-                eventId: removeTarget.eventId,
-                playerId: removeTarget.playerId,
-              });
-              if (removeTarget.targetType === 'registered_player') {
-                await refreshPlayers();
-              }
-              setRemoveTarget(null);
-            }}
-          >
-            Remove
-          </Button>
-        </div>
-      </BottomSheet>
+      </CenteredDialog>
     </div>
   );
 }

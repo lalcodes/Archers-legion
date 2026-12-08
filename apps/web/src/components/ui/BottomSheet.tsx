@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
+import { lockPageScroll } from './CenteredDialog';
 
 export function BottomSheet({
   open,
@@ -15,18 +16,22 @@ export function BottomSheet({
 }) {
   useEffect(() => {
     if (!open) return;
+    const unlockPageScroll = lockPageScroll();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      unlockPageScroll();
+    };
   }, [open, onClose]);
 
   return (
     <AnimatePresence>
       {open ? (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center sm:items-center"
+          className="fixed inset-0 z-50 flex items-end justify-center overflow-hidden bg-black/50 backdrop-blur-[1px] sm:items-center"
           role="dialog"
           aria-modal="true"
           aria-label={title}
@@ -37,14 +42,14 @@ export function BottomSheet({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/50 backdrop-blur-[1px]"
+            className="absolute inset-0"
           />
           <motion.div
             initial={{ y: 40, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="safe-bottom relative z-10 w-full max-w-lg rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl sm:rounded-2xl"
+            className="safe-bottom relative z-10 max-h-[95dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl sm:rounded-2xl"
           >
             <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[var(--border-strong)] sm:hidden" />
             <div className="mb-4 flex items-center justify-between gap-3">

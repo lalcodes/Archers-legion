@@ -13,6 +13,7 @@ import {
   Calendar,
   Minus,
   FileText,
+  Eye,
 } from 'lucide-react';
 import {
   formatDateDDMMYYYY,
@@ -34,10 +35,41 @@ import { Card, CardContent, CardHeader } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { StatusChip, type StatusKind } from '../../components/ui/StatusChip';
 import { BottomSheet } from '../../components/ui/BottomSheet';
+import { CenteredDialog } from '../../components/ui/CenteredDialog';
+import { CancelFormButton, ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Skeleton, StateView } from '../../components/ui/StateView';
 import { useTransientFeedback } from '../../components/ui/useTransientFeedback';
 import { toSentenceCase } from '@archers-legion/shared';
 import { generateTournamentReportPdf } from '../../lib/tournamentReportPdf';
+
+function sanitizePointsInput(value: string): string {
+  const negative = value.startsWith('-');
+  const sanitized = value.replace(/[^\d.]/g, '');
+  const decimalIndex = sanitized.indexOf('.');
+  let whole = decimalIndex < 0 ? sanitized : sanitized.slice(0, decimalIndex);
+  const fraction = decimalIndex < 0
+    ? ''
+    : sanitized.slice(decimalIndex + 1).replace(/\./g, '').slice(0, 2);
+  whole = whole.replace(/^0+(?=\d)/, '');
+  if (negative && whole === '0' && decimalIndex < 0) return '-';
+  if (!whole && !fraction && decimalIndex < 0) return negative ? '-' : '';
+  return `${negative ? '-' : ''}${whole}${decimalIndex >= 0 ? `.${fraction}` : ''}`;
+}
+
+function formatPointsInput(value: number): string {
+  const normalized = Number.isFinite(value) && value !== 0 ? Number(value.toFixed(2)) : 0;
+  return String(Object.is(normalized, -0) ? 0 : normalized);
+}
+
+function stepPoints(value: string, delta: number): string {
+  const cents = Math.round((Number(value) || 0) * 100) + delta * 100;
+  const sign = cents < 0 ? '-' : '';
+  const absolute = Math.abs(cents);
+  const whole = Math.floor(absolute / 100);
+  const fraction = String(absolute % 100).padStart(2, '0').replace(/0+$/, '');
+  return `${sign}${whole}${fraction ? `.${fraction}` : ''}`;
+}
+
 function tournamentStatusToChip(status: TournamentStatus): {
   kind: StatusKind;
   label: string;
@@ -74,13 +106,18 @@ export function AdminTournamentsPage({
   const [createOpen, setCreateOpen] = useState(false);
   const [editingTournament, setEditingTournament] = useState<TournamentRecord | null>(null);
   const [endConfirmTarget, setEndConfirmTarget] = useState<TournamentRecord | null>(null);
+  const [goLiveTarget, setGoLiveTarget] = useState<TournamentRecord | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<TournamentRecord | null>(null);
+  const [viewTournament, setViewTournament] = useState<TournamentRecord | null>(null);
+  const [viewTiers, setViewTiers] = useState<TournamentTier[]>([]);
+  const [viewTiersLoading, setViewTiersLoading] = useState(false);
   const [name, setName] = useState('');
   const [eventDate, setEventDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [roundsPerDay, setRoundsPerDay] = useState(String(defaults.tournamentRoundsPerDay));
   const [formError, setFormError] = useTransientFeedback<string>();
   const [customTiers, setCustomTiers] = useState<
-    Array<{ id?: string; name: string; ruleText: string }>
-  >([{ name: '', ruleText: '' }]);
+    Array<{ id?: string; name: string; ruleText: string; points: string }>
+  >([{ name: '', ruleText: '', points: '0' }]);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -121,6 +158,21 @@ export function AdminTournamentsPage({
     };
   }, [activeSportId, selectedId]);
 
+  useEffect(() => {
+    if (!viewTournament) {
+      setViewTiers([]);
+      setViewTiersLoading(false);
+      return;
+    }
+
+    setViewTiers([]);
+    setViewTiersLoading(true);
+    return subscribeTournamentTiers(activeSportId, viewTournament.id, (items) => {
+      setViewTiers(items);
+      setViewTiersLoading(false);
+    });
+  }, [activeSportId, viewTournament?.id]);
+
   const activeTournament = useMemo(
     () => tournaments.find((t) => t.id === selectedId) ?? null,
     [tournaments, selectedId]
@@ -142,6 +194,7 @@ export function AdminTournamentsPage({
   }, [sortedTournaments.map((t) => t.id).join('|')]);
 
   const tierMap = useMemo(() => new Map(tiers.map((t) => [t.id, t])), [tiers]);
+  const maximumPoints = customTiers.reduce((sum, tier) => sum + Math.max(0, Number(tier.points) || 0), 0);
   const playerMap = useMemo(() => new Map(players.map((player) => [player.id, player])), [players]);
 
   const sortedEntries = useMemo(() => {
@@ -166,7 +219,7 @@ export function AdminTournamentsPage({
     setEventDate(new Date().toISOString().slice(0, 10));
     setRoundsPerDay(String(defaults.tournamentRoundsPerDay));
     setFormError(null);
-    setCustomTiers([{ name: '', ruleText: '' }]);
+    setCustomTiers([{ name: '', ruleText: '', points: '0' }]);
     setCreateOpen(true);
   };
 
@@ -179,8 +232,8 @@ export function AdminTournamentsPage({
     setFormError(null);
     setCustomTiers(
       tiers.length > 0
-        ? tiers.map((tr) => ({ id: tr.id, name: tr.name, ruleText: tr.ruleText }))
-        : [{ name: '', ruleText: '' }]
+        ? tiers.map((tr) => ({ id: tr.id, name: tr.name, ruleText: tr.ruleText, points: formatPointsInput(tr.points ?? 0) }))
+        : [{ name: '', ruleText: '', points: '0' }]
     );
     setCreateOpen(true);
   };
@@ -200,7 +253,7 @@ export function AdminTournamentsPage({
     }
     setBusy(true);
     try {
-      const validTiers = customTiers.filter((t) => t.name.trim() && t.ruleText.trim()).map((tier) => ({ ...tier, name: toSentenceCase(tier.name), ruleText: toSentenceCase(tier.ruleText) }));
+      const validTiers = customTiers.filter((t) => t.name.trim() && t.ruleText.trim()).map((tier) => ({ ...tier, points: Number.isFinite(Number(tier.points)) && Number(tier.points) !== 0 ? Number(Number(tier.points).toFixed(2)) : 0, name: toSentenceCase(tier.name), ruleText: toSentenceCase(tier.ruleText) }));
       if (editingTournament) {
         await updateTournament(activeSportId, editingTournament.id, {
           name: cleanName,
@@ -273,11 +326,11 @@ export function AdminTournamentsPage({
                     isSelected ? 'border-2 border-[var(--sport-accent)]' : ''
                   }`}
                 >
-                  <CardHeader>
+                  <CardHeader className="min-w-0 gap-2">
                     <button
                       type="button"
                       onClick={() => setSelectedId(t.id)}
-                      className="min-w-0 text-left"
+                      className="min-w-0 flex-1 text-left"
                     >
                       <div className="truncate text-base font-bold hover:underline">{t.name}</div>
                       <div className="text-xs text-[var(--text-muted)]">
@@ -285,48 +338,56 @@ export function AdminTournamentsPage({
                         {t.totalRoundsPerDay} {terminology.playUnitPlural} per player
                       </div>
                     </button>
-                    <StatusChip status={chip.kind} label={chip.label} className="ml-auto max-w-[35%] shrink-0 truncate px-2 py-0.5 text-[10px]" />
+                    <StatusChip status={chip.kind} label={chip.label} />
                   </CardHeader>
-                  <CardContent className="flex flex-wrap gap-2">
+                  <CardContent className="flex w-full flex-nowrap items-center justify-center gap-1 sm:gap-2">
                     {t.status === 'scheduled' ? (
                       <>
-                        <Button
-                          haptic
-                          onClick={() =>
-                            setTournamentStatus(activeSportId, t.id, 'live')
-                          }
-                        >
-                          <Play className="h-4 w-4" aria-hidden="true" />
+                        <Button className="min-w-0 flex-1 basis-0 gap-0.5 whitespace-nowrap rounded-full px-0.5 text-[11px] shadow-sm sm:gap-1.5 sm:px-3 sm:text-xs" haptic onClick={() => setGoLiveTarget(t)}>
+                          <Play className="h-3 w-3 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
                           Go Live
                         </Button>
-                        <Button variant="ghost" onClick={() => openEdit(t)}>
-                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                        <Button className="min-w-0 flex-1 basis-0 gap-0.5 whitespace-nowrap px-0 text-[11px] sm:gap-1.5 sm:px-2 sm:text-xs" variant="ghost" onClick={() => openEdit(t)}>
+                          <Pencil className="h-3 w-3 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
                           Edit
                         </Button>
-                        <Button
-                          variant="danger"
-                          onClick={() =>
-                            setTournamentStatus(activeSportId, t.id, 'cancelled')
-                          }
+                        <Button className="min-w-0 flex-1 basis-0 gap-0.5 whitespace-nowrap px-0 text-[11px] sm:gap-1.5 sm:px-2 sm:text-xs" variant="ghost" aria-label={`View ${t.name}`} title="View tournament" onClick={() => setViewTournament(t)}>
+                          <Eye className="h-3 w-3 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
+                          View
+                        </Button>
+                        <Button className="min-w-0 flex-1 basis-0 gap-0.5 whitespace-nowrap px-0 text-[11px] text-[var(--status-rejected-fg)] hover:bg-[var(--status-rejected-bg)] sm:gap-1.5 sm:px-2 sm:text-xs"
+                          variant="ghost"
+                          onClick={() => setCancelTarget(t)}
                         >
-                          <XCircle className="h-4 w-4" aria-hidden="true" />
+                          <XCircle className="h-3 w-3 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
                           Cancel
                         </Button>
                       </>
                     ) : null}
                     {t.status === 'live' ? (
                       <>
-                        {onOpenLiveFloor ? (
-                          <Button onClick={() => onOpenLiveFloor(t.id)}>Go to Floor</Button>
-                        ) : null}
-                        <Button
-                          variant="secondary"
+                        <Button className="min-w-0 flex-1 basis-0 gap-0.5 whitespace-nowrap rounded-full px-0 text-[11px] shadow-sm sm:gap-1.5 sm:px-2 sm:text-xs" onClick={() => onOpenLiveFloor?.(t.id)}>
+                          <Play className="h-3 w-3 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
+                          Go to Floor
+                        </Button>
+                        <Button className="min-w-0 flex-1 basis-0 gap-0.5 whitespace-nowrap px-0 text-[11px] text-[var(--status-rejected-fg)] hover:bg-[var(--status-rejected-bg)] sm:gap-1.5 sm:px-2 sm:text-xs"
+                          variant="ghost"
                           onClick={() => setEndConfirmTarget(t)}
                         >
-                          <Square className="h-4 w-4" aria-hidden="true" />
+                          <Square className="h-3 w-3 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
                           End Tournament
                         </Button>
+                        <Button className="min-w-0 flex-1 basis-0 gap-0.5 whitespace-nowrap px-0 text-[11px] sm:gap-1.5 sm:px-2 sm:text-xs" variant="ghost" aria-label={`View ${t.name}`} title="View tournament" onClick={() => setViewTournament(t)}>
+                          <Eye className="h-3 w-3 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
+                          View
+                        </Button>
                       </>
+                    ) : null}
+                    {t.status !== 'scheduled' && t.status !== 'live' ? (
+                      <Button className="min-w-0 flex-1 basis-0 gap-0.5 whitespace-nowrap px-0 text-[11px] sm:gap-1.5 sm:px-2 sm:text-xs" variant="ghost" aria-label={`View ${t.name}`} title="View tournament" onClick={() => setViewTournament(t)}>
+                        <Eye className="h-3 w-3 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
+                        View
+                      </Button>
                     ) : null}
                   </CardContent>
                 </Card>
@@ -526,12 +587,12 @@ export function AdminTournamentsPage({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-medium">{terminology.tierPlural} ({customTiers.length})</span>
+              <span className="text-sm font-medium">{terminology.tierPlural} ({customTiers.length}) · Max points: {formatPointsInput(maximumPoints)}</span>
               <Button
                 variant="secondary"
                 disabled={customTiers.length >= (Number(roundsPerDay) || 1)}
                 onClick={() =>
-                  setCustomTiers((prev) => [...prev, { name: '', ruleText: '' }])
+                  setCustomTiers((prev) => [...prev, { name: '', ruleText: '', points: '0' }])
                 }
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
@@ -589,15 +650,51 @@ export function AdminTournamentsPage({
                     placeholder="Rule"
                     className="min-h-10 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-sm"
                   />
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]" htmlFor={`tier-points-${idx}`}>
+                      Points
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="h-11 w-11 shrink-0 p-0"
+                        aria-label={`Decrease points for ${terminology.tierLabel} ${idx + 1}`}
+                        title="Decrease points by 1"
+                        onClick={() => setCustomTiers((prev) => prev.map((t, i) => i === idx ? { ...t, points: stepPoints(t.points, -1) } : t))}
+                      >
+                        <Minus className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                      <input
+                        id={`tier-points-${idx}`}
+                        type="text"
+                        inputMode="text"
+                        value={tier.points}
+                        onChange={(event) => setCustomTiers((prev) => prev.map((t, i) => i === idx ? { ...t, points: sanitizePointsInput(event.target.value) } : t))}
+                        onBlur={() => setCustomTiers((prev) => prev.map((t, i) => i === idx ? { ...t, points: formatPointsInput(Number(t.points) || 0) } : t))}
+                        aria-label={`Points for ${terminology.tierLabel} ${idx + 1}`}
+                        placeholder="0"
+                        className="min-h-11 min-w-0 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-sm"
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="h-11 w-11 shrink-0 p-0"
+                        aria-label={`Increase points for ${terminology.tierLabel} ${idx + 1}`}
+                        title="Increase points by 1"
+                        onClick={() => setCustomTiers((prev) => prev.map((t, i) => i === idx ? { ...t, points: stepPoints(t.points, 1) } : t))}
+                      >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
           </div>
 
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setCreateOpen(false)}>
-              Cancel
-            </Button>
+            <CancelFormButton onDiscard={() => setCreateOpen(false)} />
             <Button type="submit" haptic disabled={busy}>
               {editingTournament ? 'Save Changes' : 'Create'}
             </Button>
@@ -605,32 +702,91 @@ export function AdminTournamentsPage({
         </form>
       </BottomSheet>
 
+      <ConfirmDialog
+        open={Boolean(goLiveTarget)}
+        title="Go live with this tournament?"
+        message={`Going live locks the details for ${goLiveTarget?.name ?? 'this tournament'}. Tournament details cannot be edited after going live.`}
+        confirmLabel="Go Live"
+        dismissLabel="Keep scheduled"
+        onClose={() => setGoLiveTarget(null)}
+        onConfirm={async () => {
+          if (!goLiveTarget) return;
+          await setTournamentStatus(activeSportId, goLiveTarget.id, 'live');
+          setGoLiveTarget(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(cancelTarget)}
+        title="Cancel tournament?"
+        message={`Cancel ${cancelTarget?.name ?? 'this tournament'}? Players will no longer be able to participate.`}
+        confirmLabel="Cancel tournament"
+        dismissLabel="Keep tournament"
+        onClose={() => setCancelTarget(null)}
+        onConfirm={async () => {
+          if (!cancelTarget) return;
+          await setTournamentStatus(activeSportId, cancelTarget.id, 'cancelled');
+          setCancelTarget(null);
+        }}
+      />
+
+      <CenteredDialog
+        open={Boolean(viewTournament)}
+        onClose={() => setViewTournament(null)}
+        title={viewTournament?.name ?? 'Tournament details'}
+        actions={<div className="flex justify-end"><Button variant="secondary" onClick={() => setViewTournament(null)}>Close</Button></div>}
+      >
+        {viewTournament ? (
+          <div className="space-y-4 text-sm text-[var(--text-2)]">
+            <div className="grid grid-cols-2 gap-3">
+              <p><strong className="text-[var(--text)]">Date</strong><br />{formatDateDDMMYYYY(viewTournament.date)}</p>
+              <p><strong className="text-[var(--text)]">Status</strong><br />{tournamentStatusToChip(viewTournament.status).label}</p>
+              <p><strong className="text-[var(--text)]">{terminology.playUnitPlural} per player</strong><br />{viewTournament.totalRoundsPerDay}</p>
+              <p><strong className="text-[var(--text)]">Maximum score</strong><br />{viewTiersLoading ? 'Loading…' : formatPointsInput(viewTiers.reduce((total, tier) => total + Math.max(0, tier.points), 0))}</p>
+              <p className="col-span-2"><strong className="text-[var(--text)]">Time</strong><br />{viewTournament.date} · {viewTournament.totalRoundsPerDay} {terminology.playUnitPlural} per player</p>
+            </div>
+            <h3 className="font-semibold text-[var(--text)]">{terminology.tierPlural}</h3>
+            {viewTiers.length ? viewTiers.map((tier, index) => (
+              <section key={tier.id} className="rounded-xl border border-[var(--border)] p-3">
+                <div className="flex items-start justify-between gap-3">
+                  <h4 className="font-semibold text-[var(--text)]">{index + 1}. {tier.name}</h4>
+                  <span className="shrink-0 font-semibold tabular-nums text-[var(--text)]">{formatPointsInput(tier.points)} pts</span>
+                </div>
+                <p className="mt-1">{tier.ruleText}</p>
+              </section>
+            )) : viewTiersLoading ? <p>Loading challenges…</p> : <p>No challenges found for this tournament.</p>}
+          </div>
+        ) : null}
+      </CenteredDialog>
+
       {/* End Tournament Confirmation */}
-      <BottomSheet
+      <CenteredDialog
         open={Boolean(endConfirmTarget)}
         onClose={() => setEndConfirmTarget(null)}
         title="End Tournament?"
+        actions={(
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setEndConfirmTarget(null)}>
+              No
+            </Button>
+            <Button
+              variant="danger"
+              onClick={async () => {
+                if (!endConfirmTarget) return;
+                await setTournamentStatus(activeSportId, endConfirmTarget.id, 'closed');
+                setEndConfirmTarget(null);
+              }}
+            >
+              End Tournament
+            </Button>
+          </div>
+        )}
       >
         <p className="text-sm text-[var(--text-muted)]">
           Are you sure you want to end <strong>{endConfirmTarget?.name}</strong>? This will
           close the tournament for all players.
         </p>
-        <div className="mt-4 flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setEndConfirmTarget(null)}>
-            Cancel
-          </Button>
-          <Button
-            variant="danger"
-            onClick={async () => {
-              if (!endConfirmTarget) return;
-              await setTournamentStatus(activeSportId, endConfirmTarget.id, 'closed');
-              setEndConfirmTarget(null);
-            }}
-          >
-            End Tournament
-          </Button>
-        </div>
-      </BottomSheet>
+      </CenteredDialog>
     </div>
   );
 }

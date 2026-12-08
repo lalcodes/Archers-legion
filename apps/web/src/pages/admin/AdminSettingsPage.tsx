@@ -6,13 +6,15 @@ import { functions } from '../../lib/firebase';
 import { useSportProfile } from '../../modules/SportProfileContext';
 import { Card, CardContent, CardHeader } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
-import { BottomSheet } from '../../components/ui/BottomSheet';
+import { CenteredDialog } from '../../components/ui/CenteredDialog';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useTransientFeedback } from '../../components/ui/useTransientFeedback';
 export function AdminSettingsPage() {
   const { signOutAndClear, revokeAdminSession } = useAuth();
   const { activeSportId } = useSportProfile();
 
   const [clearScope, setClearScope] = useState<'events' | 'players' | null>(null);
+  const [revokeConfirmOpen, setRevokeConfirmOpen] = useState(false);
   const [confirmText, setConfirmText] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useTransientFeedback<string>();
@@ -62,12 +64,20 @@ export function AdminSettingsPage() {
             <LogOut className="h-4 w-4" aria-hidden="true" />
             Sign out
           </Button>
-          <Button variant="danger" onClick={revokeAdminSession}>
+          <Button variant="danger" onClick={() => setRevokeConfirmOpen(true)}>
             <ShieldAlert className="h-4 w-4" aria-hidden="true" />
             Revoke all sessions
           </Button>
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={revokeConfirmOpen}
+        onClose={() => setRevokeConfirmOpen(false)}
+        title="Revoke all sessions?"
+        message="This will sign you out and revoke all active admin sessions."
+        onConfirm={revokeAdminSession}
+      />
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
@@ -114,7 +124,7 @@ export function AdminSettingsPage() {
       </div>
 
 
-      <BottomSheet
+      <CenteredDialog
         open={Boolean(clearScope)}
         onClose={() => setClearScope(null)}
         title={
@@ -122,8 +132,23 @@ export function AdminSettingsPage() {
             ? 'Confirm Clear All Event Data'
             : 'Confirm Clear Registered Players'
         }
+        actions={(
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setClearScope(null)}>
+              No
+            </Button>
+            <Button
+              type="submit"
+              form="clear-data-confirm-form"
+              variant="danger"
+              disabled={busy || confirmText.trim() !== requiredPhrase}
+            >
+              {busy ? 'Clearing...' : 'Confirm Delete'}
+            </Button>
+          </div>
+        )}
       >
-        <form onSubmit={handleConfirmClear} className="space-y-4">
+        <form id="clear-data-confirm-form" onSubmit={handleConfirmClear} className="space-y-4">
           <p className="text-sm text-[var(--text-muted)]">
             Type <strong>{requiredPhrase}</strong> below to confirm permanent deletion.
           </p>
@@ -135,20 +160,8 @@ export function AdminSettingsPage() {
             placeholder={requiredPhrase}
             className="min-h-12 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3"
           />
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setClearScope(null)}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="danger"
-              disabled={busy || confirmText.trim() !== requiredPhrase}
-            >
-              {busy ? 'Clearing...' : 'Confirm Delete'}
-            </Button>
-          </div>
         </form>
-      </BottomSheet>
+      </CenteredDialog>
     </div>
   );
 }

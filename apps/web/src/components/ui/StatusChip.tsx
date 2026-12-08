@@ -1,12 +1,30 @@
 import { Clock, PlayCircle, CheckCircle2, AlertTriangle, CloudUpload } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
-export type StatusKind = 'waiting' | 'shooting' | 'done' | 'rejected' | 'pending';
+export type StatusKind = 'waiting' | 'shooting' | 'done' | 'rejected' | 'pending' | 'live' | 'open' | 'inProgress';
 
 const statusConfig: Record<
   StatusKind,
   { label: string; classes: string; Icon: typeof Clock }
 > = {
+  live: {
+    label: 'Live',
+    classes:
+      'bg-[var(--status-done-bg)] text-[var(--status-done-fg)] border-[var(--status-done-border)]',
+    Icon: PlayCircle,
+  },
+  open: {
+    label: 'Open',
+    classes:
+      'bg-[var(--status-done-bg)] text-[var(--status-done-fg)] border-[var(--status-done-border)]',
+    Icon: PlayCircle,
+  },
+  inProgress: {
+    label: 'In Progress',
+    classes:
+      'bg-[var(--status-waiting-bg)] text-[var(--status-waiting-fg)] border-[var(--status-waiting-border)]',
+    Icon: Clock,
+  },
   waiting: {
     label: 'Waiting',
     classes:
@@ -14,15 +32,15 @@ const statusConfig: Record<
     Icon: Clock,
   },
   shooting: {
-    label: 'Active',
+    label: 'Shooting',
     classes:
-      'bg-[var(--status-shooting-bg)] text-[var(--status-shooting-fg)] border-[var(--status-shooting-border)]',
+      'bg-[var(--status-done-bg)] text-[var(--status-done-fg)] border-[var(--status-done-border)]',
     Icon: PlayCircle,
   },
   done: {
     label: 'Done',
     classes:
-      'bg-[var(--status-done-bg)] text-[var(--status-done-fg)] border-[var(--status-done-border)]',
+      'bg-[var(--status-shooting-bg)] text-[var(--status-shooting-fg)] border-[var(--status-shooting-border)]',
     Icon: CheckCircle2,
   },
   rejected: {
@@ -54,7 +72,7 @@ export function StatusChip({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold leading-none',
+        'inline-flex shrink-0 self-start items-center gap-1 whitespace-nowrap rounded-full border px-2 py-1 text-[11px] font-semibold leading-none',
         cfg.classes,
         className
       )}

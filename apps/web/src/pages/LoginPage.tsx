@@ -108,11 +108,10 @@ export function LoginPage() {
                   setMode('player');
                   setNotice(null);
                 }}
-                className={`flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors ${
-                  mode === 'player'
+                className={`flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors ${mode === 'player'
                     ? 'bg-[var(--surface)] text-[var(--text)] shadow-xs'
                     : 'text-[var(--text-muted)]'
-                }`}
+                  }`}
               >
                 <Phone className="h-4 w-4" aria-hidden="true" />
                 Player
@@ -123,11 +122,10 @@ export function LoginPage() {
                   setMode('admin');
                   setNotice(null);
                 }}
-                className={`flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors ${
-                  mode === 'admin'
+                className={`flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors ${mode === 'admin'
                     ? 'bg-[var(--surface)] text-[var(--text)] shadow-xs'
                     : 'text-[var(--text-muted)]'
-                }`}
+                  }`}
               >
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                 Admin
@@ -240,7 +238,7 @@ export function LoginPage() {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="admin@archerslegion.local"
+                    placeholder=""
                     className="min-h-12 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-base focus:outline-2 focus:outline-[var(--sport-accent)]"
                   />
                 </div>

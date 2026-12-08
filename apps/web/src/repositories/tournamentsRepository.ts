@@ -22,9 +22,11 @@ import {
   sportScopedPath,
   TournamentEntryRecord,
   TournamentEntryStatus,
+  TournamentAttemptRecord,
   TournamentRecord,
   TournamentStatus,
   TournamentTier,
+  TournamentPointsSchema,
 } from '@archers-legion/shared';
 import { db, functions } from '../lib/firebase';
 
@@ -93,6 +95,7 @@ export async function createTournament(
       orderIndex: idx,
       name: tier.name,
       ruleText: tier.ruleText,
+      points: tier.points ?? 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -109,7 +112,7 @@ export async function updateTournament(
     name: string;
     date: string;
     totalRoundsPerDay: number;
-    tiers?: Array<{ id?: string; name: string; ruleText: string }>;
+    tiers?: Array<{ id?: string; name: string; ruleText: string; points: number }>;
   }
 ): Promise<void> {
   const { tiers, ...fields } = updates;
@@ -129,6 +132,7 @@ export async function updateTournament(
           orderIndex: idx,
           name: tier.name,
           ruleText: tier.ruleText,
+          points: TournamentPointsSchema.parse(tier.points),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         },
@@ -170,6 +174,7 @@ export function subscribeTournamentTiers(
         orderIndex: Number(d.data().orderIndex ?? 0),
         name: String(d.data().name ?? ''),
         ruleText: String(d.data().ruleText ?? ''),
+        points: Number(d.data().points ?? 0),
       }))
     );
   });
@@ -206,6 +211,31 @@ export function subscribeTournamentEntries(
       );
     }
   );
+}
+
+export function subscribeTournamentAttempts(
+  sportId: SportId,
+  tournamentId: string,
+  playerId: string,
+  onData: (attempts: TournamentAttemptRecord[]) => void,
+  onError?: (error: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, sportScopedPath(sportId, 'tournaments', tournamentId, 'entries', playerId, 'attempts')),
+    orderBy('createdAt', 'asc')
+  );
+  return onSnapshot(q, (snap) => {
+    onData(snap.docs.map((attemptDoc) => {
+      const data = attemptDoc.data();
+      return {
+        id: attemptDoc.id,
+        tierId: String(data.tierId ?? ''),
+        result: data.result as AttemptResult,
+        rejected: typeof data.rejected === 'boolean' ? data.rejected : undefined,
+        createdAt: data.createdAt,
+      };
+    }));
+  }, onError);
 }
 
 export async function enrollPlayerInTournament(

@@ -23,5 +23,5 @@ export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElemen
 }
 
 export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('p-4 pt-2', className)} {...props} />;
+  return <div className={cn('min-w-0 p-4 pt-2', className)} {...props} />;
 }

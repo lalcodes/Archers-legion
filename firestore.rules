@@ -250,12 +250,13 @@ service cloud.firestore {
         match /tiers/{tierId} {
           allow read: if isActiveMember(sportId);
           allow create, update: if isSportAdmin(sportId)
-            && request.resource.data.keys().hasOnly(['orderIndex', 'name', 'ruleText', 'createdAt', 'updatedAt'])
+            && request.resource.data.keys().hasOnly(['orderIndex', 'name', 'ruleText', 'points', 'createdAt', 'updatedAt'])
             && request.resource.data.orderIndex is int
             && request.resource.data.orderIndex >= 0
             && request.resource.data.orderIndex <= 50
             && isValidString(request.resource.data.name, 1, 60)
             && isValidString(request.resource.data.ruleText, 1, 240)
+            && request.resource.data.points is number
             && request.resource.data.updatedAt == request.time;
           allow delete: if false;
         }

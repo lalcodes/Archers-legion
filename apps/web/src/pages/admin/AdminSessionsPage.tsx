@@ -1,3 +1,4 @@
+import { CancelFormButton, ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Plus, Minus, Play, Square, XCircle, Pencil, Search, Calendar } from 'lucide-react';
 import { ZodError } from 'zod';
@@ -19,6 +20,7 @@ import { Card, CardContent, CardHeader } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { StatusChip, type StatusKind } from '../../components/ui/StatusChip';
 import { BottomSheet } from '../../components/ui/BottomSheet';
+import { CenteredDialog } from '../../components/ui/CenteredDialog';
 import { Skeleton, StateView } from '../../components/ui/StateView';
 
 function statusToChip(status: SessionStatus): { kind: StatusKind; label: string } {
@@ -54,6 +56,7 @@ export function AdminSessionsPage({
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
   const [dashboardCheckins, setDashboardCheckins] = useState<CheckinRecord[]>([]);
   const [players, setPlayers] = useState<PlayerRecord[]>([]);
+  const [cancelTarget, setCancelTarget] = useState<SessionRecord | null>(null);
   const [closeConfirmTarget, setCloseConfirmTarget] = useState<SessionRecord | null>(null);
 
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -329,11 +332,11 @@ export function AdminSessionsPage({
                       isSelected ? 'border-2 border-[var(--sport-accent)]' : ''
                     }`}
                   >
-                    <CardHeader>
+                    <CardHeader className="min-w-0 gap-2">
                       <button
                         type="button"
                         onClick={() => setSelectedSessionId(session.id)}
-                        className="min-w-0 text-left"
+                        className="min-w-0 flex-1 text-left"
                       >
                         <div className="truncate text-base font-bold hover:underline">
                           {session.name || formatDateDDMMYYYY(session.date)}
@@ -350,43 +353,44 @@ export function AdminSessionsPage({
                       {session.notes ? (
                         <p className="text-xs text-[var(--text-muted)]">{session.notes}</p>
                       ) : null}
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex w-full flex-nowrap items-center justify-center gap-1 sm:gap-2">
                         {session.status === 'scheduled' ? (
-                          <Button
+                          <Button className="min-w-0 flex-1 basis-0 gap-0.5 whitespace-nowrap rounded-full px-0.5 text-[11px] shadow-sm sm:gap-1.5 sm:px-3 sm:text-xs"
                             haptic
                             onClick={() => handleStatusChange(session, 'open')}
                           >
-                            <Play className="h-4 w-4" aria-hidden="true" />
+                            <Play className="h-3 w-3 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
                             Open
                           </Button>
                         ) : null}
                         {session.status === 'open' ? (
                           <>
-                            {onOpenLiveFloor ? (
-                              <Button onClick={() => onOpenLiveFloor(session.id)}>Go to Floor</Button>
-                            ) : null}
-                            <Button
+                            <Button className="min-w-0 flex-1 basis-0 gap-0.5 whitespace-nowrap rounded-full px-0 text-[11px] shadow-sm sm:gap-1.5 sm:px-2 sm:text-xs" onClick={() => onOpenLiveFloor?.(session.id)}>
+                              <Play className="h-3 w-3 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
+                              Go to Floor
+                            </Button>
+                            <Button className="min-w-0 flex-1 basis-0 gap-0.5 whitespace-nowrap px-0 text-[11px] text-[var(--status-rejected-fg)] hover:bg-[var(--status-rejected-bg)] sm:gap-1.5 sm:px-2 sm:text-xs"
                               haptic
-                              variant="secondary"
+                              variant="ghost"
                               onClick={() => setCloseConfirmTarget(session)}
                             >
-                              <Square className="h-4 w-4" aria-hidden="true" />
+                              <Square className="h-3 w-3 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
                               Close
                             </Button>
                           </>
                         ) : null}
                         {session.status !== 'cancelled' && session.status !== 'closed' ? (
-                          <Button variant="ghost" onClick={() => openEdit(session)}>
-                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                          <Button className="min-w-0 flex-1 basis-0 gap-0.5 whitespace-nowrap px-0 text-[11px] sm:gap-1.5 sm:px-2 sm:text-xs" variant="ghost" onClick={() => openEdit(session)}>
+                            <Pencil className="h-3 w-3 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
                             Edit
                           </Button>
                         ) : null}
                         {session.status === 'scheduled' ? (
-                          <Button
-                            variant="danger"
-                            onClick={() => handleStatusChange(session, 'cancelled')}
+                          <Button className="min-w-0 flex-1 basis-0 gap-0.5 whitespace-nowrap px-0 text-[11px] text-[var(--status-rejected-fg)] hover:bg-[var(--status-rejected-bg)] sm:gap-1.5 sm:px-2 sm:text-xs"
+                            variant="ghost"
+                            onClick={() => setCancelTarget(session)}
                           >
-                            <XCircle className="h-4 w-4" aria-hidden="true" />
+                            <XCircle className="h-3 w-3 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
                             Cancel
                           </Button>
                         ) : null}
@@ -405,8 +409,8 @@ export function AdminSessionsPage({
             <h2 className="text-sm font-bold tracking-tight">Session Dashboard</h2>
             {selectedSession ? (
               <Card>
-                <CardHeader className="flex-wrap">
-                  <div className="min-w-0">
+                <CardHeader className="min-w-0 gap-2">
+                  <div className="min-w-0 flex-1">
                     <h3 className="truncate text-base font-bold">
                       {selectedSession.name || formatDateDDMMYYYY(selectedSession.date)}
                     </h3>
@@ -552,9 +556,7 @@ export function AdminSessionsPage({
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" onClick={() => setSheetOpen(false)}>
-              Cancel
-            </Button>
+            <CancelFormButton onDiscard={() => setSheetOpen(false)} />
             <Button type="submit" haptic disabled={saving}>
               {saving ? 'Saving...' : editing ? 'Save Changes' : 'Create Session'}
             </Button>
@@ -562,33 +564,45 @@ export function AdminSessionsPage({
         </form>
       </BottomSheet>
 
+      <ConfirmDialog
+        open={Boolean(cancelTarget)}
+        title="Cancel session?"
+        message={`Cancel ${cancelTarget?.name ?? 'this session'}?`}
+        confirmLabel="Cancel session"
+        dismissLabel="Keep session"
+        onClose={() => setCancelTarget(null)}
+        onConfirm={async () => { if (cancelTarget) await handleStatusChange(cancelTarget, 'cancelled'); }}
+      />
+
       {/* Close Session Confirmation */}
-      <BottomSheet
+      <CenteredDialog
         open={Boolean(closeConfirmTarget)}
         onClose={() => setCloseConfirmTarget(null)}
         title="Close Session?"
+        actions={(
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setCloseConfirmTarget(null)}>
+              No
+            </Button>
+            <Button
+              variant="danger"
+              onClick={async () => {
+                if (!closeConfirmTarget) return;
+                await handleStatusChange(closeConfirmTarget, 'closed');
+                setCloseConfirmTarget(null);
+              }}
+            >
+              Close Session
+            </Button>
+          </div>
+        )}
       >
         <p className="text-sm text-[var(--text-muted)]">
           Are you sure you want to close{' '}
           <strong>{closeConfirmTarget?.name || 'this session'}</strong>? Players will no longer
           be able to check in or record rounds.
         </p>
-        <div className="mt-4 flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setCloseConfirmTarget(null)}>
-            Cancel
-          </Button>
-          <Button
-            variant="danger"
-            onClick={async () => {
-              if (!closeConfirmTarget) return;
-              await handleStatusChange(closeConfirmTarget, 'closed');
-              setCloseConfirmTarget(null);
-            }}
-          >
-            Close Session
-          </Button>
-        </div>
-      </BottomSheet>
+      </CenteredDialog>
     </div>
   );
 }

@@ -22,8 +22,11 @@ import {
   PlayerRecord,
   SessionRecord,
   TournamentEntryRecord,
+  TournamentAttemptRecord,
   TournamentRecord,
   TournamentTier,
+  calculateTournamentScoreCents,
+  formatTournamentScore,
   toSentenceCase,
 } from '@archers-legion/shared';
 import { useAuth } from '../../lib/auth';
@@ -44,6 +47,7 @@ import {
 import {
   recordTournamentAttempt,
   enrollPlayerInTournament,
+  subscribeTournamentAttempts,
   subscribeTournamentEntries,
   subscribeTournaments,
   subscribeTournamentTiers,
@@ -55,7 +59,8 @@ import { BottomSheet } from '../../components/ui/BottomSheet';
 import { Skeleton, StateView } from '../../components/ui/StateView';
 import { triggerHaptic } from '../../lib/utils';
 import { useTransientFeedback } from '../../components/ui/useTransientFeedback';
-import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { CancelFormButton, ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { CenteredDialog } from '../../components/ui/CenteredDialog';
 
 type FloorEvent =
   | { kind: 'session'; id: string; label: string; session: SessionRecord }
@@ -98,6 +103,7 @@ export function AdminCheckinPage({
   const [checkins, setCheckins] = useState<CheckinRecord[]>([]);
   const [tTiers, setTTiers] = useState<TournamentTier[]>([]);
   const [tEntries, setTEntries] = useState<TournamentEntryRecord[]>([]);
+  const [tournamentAttempts, setTournamentAttempts] = useState<Record<string, TournamentAttemptRecord[]>>({});
   const [players, setPlayers] = useState<PlayerRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useTransientFeedback<{ kind: 'success' | 'info' | 'error'; text: string }>();
@@ -333,6 +339,38 @@ export function AdminCheckinPage({
       u2();
     };
   }, [activeSportId, selectedEvent]);
+
+  const tournamentIdForAttempts = selectedEvent?.kind === 'tournament' ? selectedEvent.id : null;
+  const tournamentPlayerIdsKey = JSON.stringify(tEntries.map((entry) => entry.id).sort());
+
+  useEffect(() => {
+    setTournamentAttempts({});
+    if (!tournamentIdForAttempts) return;
+    const playerIds = JSON.parse(tournamentPlayerIdsKey) as string[];
+    let active = true;
+    const unsubscribers = playerIds.map((playerId) =>
+      subscribeTournamentAttempts(
+        activeSportId,
+        tournamentIdForAttempts,
+        playerId,
+        (attempts) => {
+          if (active) setTournamentAttempts((previous) => ({ ...previous, [playerId]: attempts }));
+        },
+        () => setFeedback({ kind: 'error', text: 'Failed to load tournament scores.' })
+      )
+    );
+    return () => {
+      active = false;
+      unsubscribers.forEach((unsubscribe) => unsubscribe());
+    };
+  }, [activeSportId, tournamentIdForAttempts, tournamentPlayerIdsKey]);
+
+  const tournamentScores = useMemo(() => new Map(
+    tEntries.map((entry) => [
+      entry.id,
+      formatTournamentScore(calculateTournamentScoreCents(tournamentAttempts[entry.id] ?? [], tTiers)),
+    ])
+  ), [tEntries, tournamentAttempts, tTiers]);
 
   const playerMap = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
 
@@ -700,7 +738,7 @@ export function AdminCheckinPage({
       {selectedEvent.kind === 'session' ? (
         <Card>
           <CardHeader className="flex-wrap gap-2">
-            <h2 className="text-base font-bold">{selectedEvent.label}: Live Floor ({checkins.length})</h2>
+            <h2 className="min-w-0 truncate text-base font-bold">{selectedEvent.label}: Live Floor ({checkins.length})</h2>
             <div className="flex max-w-full flex-nowrap gap-0.5 overflow-x-auto [&::-webkit-scrollbar]:hidden [scrollbar-width:none]">
               {(['all', 'waiting', 'shooting', 'done'] as const).map((f) => (
                 <button
@@ -825,7 +863,7 @@ export function AdminCheckinPage({
         /* TOURNAMENT FLOOR */
         <Card>
           <CardHeader className="flex-col items-stretch gap-1.5">
-            <h2 className="text-base font-bold">{selectedEvent.label}: Live Floor ({tEntries.length})</h2>
+            <h2 className="min-w-0 truncate text-base font-bold">{selectedEvent.label}: Live Floor ({tEntries.length})</h2>
             <div className="flex max-w-full flex-nowrap gap-0.5 overflow-x-auto [&::-webkit-scrollbar]:hidden [scrollbar-width:none]">
               {(['all', 'waiting', 'shooting', 'done'] as const).map((f) => <button key={f} type="button" onClick={() => setFloorFilter(f)} className="min-h-11 shrink-0 px-1.5 text-[11px] font-semibold"><span className={`inline-flex h-7 items-center rounded-full px-2 ${floorFilter === f ? 'bg-[var(--primary)] text-white' : 'bg-[var(--surface-2)] text-[var(--text-2)]'}`}>{f === 'done' ? 'Completed' : f[0].toUpperCase() + f.slice(1)} ({tournamentFilterCounts[f]})</span></button>)}
             </div>
@@ -874,18 +912,24 @@ export function AdminCheckinPage({
                         />
                       </div>
 
-                      <div className="grid grid-cols-3 divide-x divide-[var(--border)] text-center">
-                        <div className="px-1">
+                      <div className="grid grid-cols-4 divide-x divide-[var(--border)] text-center">
+                        <div className="min-w-0 px-0.5">
                           <div className="text-sm font-bold text-[var(--text)]">{finished} / {total}</div>
                           <div className="text-[11px] text-[var(--text-2)]">Rounds</div>
                         </div>
-                        <div className="px-1">
+                        <div className="min-w-0 px-0.5">
                           <div className="text-sm font-bold text-[var(--text)]">{entry.passedCount ?? Math.max(0, currentTierIdx)}</div>
                           <div className="text-[11px] text-[var(--text-2)]">Challenges</div>
                         </div>
-                        <div className="px-1">
+                        <div className="min-w-0 px-0.5">
                           <div className="text-sm font-bold text-[var(--text)]">{entry.failedCount ?? 0}</div>
                           <div className="text-[11px] text-[var(--text-2)]">Failed</div>
+                        </div>
+                        <div className="min-w-0 px-0.5">
+                          <div className="truncate text-sm font-bold text-[var(--text)]" aria-label={`Score ${tournamentScores.get(entry.id) ?? '0'}`}>
+                            {tournamentScores.get(entry.id) ?? '0'}
+                          </div>
+                          <div className="text-[11px] text-[var(--text-2)]">Score</div>
                         </div>
                       </div>
 
@@ -1051,9 +1095,7 @@ export function AdminCheckinPage({
             />
           </div>
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setAdjustTarget(null)}>
-              Cancel
-            </Button>
+            <CancelFormButton onDiscard={() => setAdjustTarget(null)} />
             <Button type="submit" haptic disabled={busy}>
               Apply Adjustment
             </Button>
@@ -1070,36 +1112,38 @@ export function AdminCheckinPage({
       />
 
       {/* Remove Player Confirmation */}
-      <BottomSheet
+      <CenteredDialog
         open={Boolean(removeTarget)}
         onClose={() => setRemoveTarget(null)}
         title="Remove Player?"
+        actions={(
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setRemoveTarget(null)}>
+              No
+            </Button>
+            <Button
+              variant="danger"
+              onClick={async () => {
+                if (!removeTarget) return;
+                const fn = httpsCallable(functions, 'adminRemoveFromEvent');
+                await fn({
+                  sportId: activeSportId,
+                  targetType: removeTarget.targetType,
+                  eventId: removeTarget.eventId,
+                  playerId: removeTarget.playerId,
+                });
+                setRemoveTarget(null);
+              }}
+            >
+              Remove
+            </Button>
+          </div>
+        )}
       >
         <p className="text-sm text-[var(--text-2)]">
           Remove <strong>{removeTarget?.name}</strong> from this event?
         </p>
-        <div className="mt-4 flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setRemoveTarget(null)}>
-            Cancel
-          </Button>
-          <Button
-            variant="danger"
-            onClick={async () => {
-              if (!removeTarget) return;
-              const fn = httpsCallable(functions, 'adminRemoveFromEvent');
-              await fn({
-                sportId: activeSportId,
-                targetType: removeTarget.targetType,
-                eventId: removeTarget.eventId,
-                playerId: removeTarget.playerId,
-              });
-              setRemoveTarget(null);
-            }}
-          >
-            Remove
-          </Button>
-        </div>
-      </BottomSheet>
+      </CenteredDialog>
     </div>
   );
 }

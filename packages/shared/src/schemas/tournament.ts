@@ -27,6 +27,11 @@ export const AttemptResultSchema = z.enum([
 ]);
 export type AttemptResult = z.infer<typeof AttemptResultSchema>;
 
+export const TournamentPointsSchema = z
+  .number()
+  .finite()
+  .refine((value) => Number(value.toFixed(2)) === value, 'Points must have at most two decimal places.');
+
 export const CreateTournamentInputSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
@@ -37,6 +42,7 @@ export const CreateTournamentInputSchema = z
         z.object({
           name: z.string().trim().min(1).max(60),
           ruleText: z.string().trim().min(1).max(240),
+          points: TournamentPointsSchema.default(0),
         })
       )
       .min(1)
@@ -53,6 +59,63 @@ export interface TournamentTier {
   orderIndex: number;
   name: string;
   ruleText: string;
+  points: number;
+}
+
+export interface TournamentAttemptRecord {
+  id: string;
+  tierId: string;
+  result: AttemptResult;
+  rejected?: boolean;
+  createdAt?: unknown;
+}
+
+function pointsToCents(points: number): bigint {
+  const text = String(Object.is(points, -0) ? 0 : points);
+  const match = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(text);
+  if (!match) return 0n;
+  const [, sign, whole, fraction = '', exponentText = '0'] = match;
+  const exponent = Number(exponentText);
+  let digits = `${whole}${fraction}`.replace(/^0+(?=\d)/, '');
+  let scale = fraction.length - exponent - 2;
+  if (scale < 0) {
+    digits += '0'.repeat(-scale);
+    scale = 0;
+  }
+  const divisor = 10n ** BigInt(scale);
+  const cents = BigInt(digits || '0') / divisor;
+  return sign === '-' ? -cents : cents;
+}
+
+/** Rebuilds the current score from accepted attempt records; pending local records are optimistic. */
+export function calculateTournamentScoreCents(
+  attempts: ReadonlyArray<Pick<TournamentAttemptRecord, 'tierId' | 'result' | 'rejected'>>,
+  tiers: ReadonlyArray<Pick<TournamentTier, 'id' | 'points'>>
+): bigint {
+  const pointsByTier = new Map(tiers.map((tier) => [tier.id, pointsToCents(tier.points ?? 0)]));
+  const undoStack: Array<{ tierId: string; result: 'pass' | 'fail' }> = [];
+
+  for (const attempt of attempts) {
+    if (attempt.rejected === true) continue;
+    if (attempt.result === 'pass' || attempt.result === 'fail') {
+      undoStack.push({ tierId: attempt.tierId, result: attempt.result });
+    } else if (attempt.result === 'attempt_undo') {
+      undoStack.pop();
+    }
+  }
+
+  return undoStack.reduce(
+    (score, attempt) => score + (attempt.result === 'pass' ? pointsByTier.get(attempt.tierId) ?? 0n : 0n),
+    0n
+  );
+}
+
+export function formatTournamentScore(cents: bigint): string {
+  const sign = cents < 0n ? '-' : '';
+  const absolute = cents < 0n ? -cents : cents;
+  const whole = absolute / 100n;
+  const fraction = String(absolute % 100n).padStart(2, '0').replace(/0+$/, '');
+  return `${sign}${whole}${fraction ? `.${fraction}` : ''}`;
 }
 
 export interface TournamentRecord {
