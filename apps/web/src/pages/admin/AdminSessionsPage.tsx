@@ -281,6 +281,7 @@ export function AdminSessionsPage({
               />
               <Button
                 variant={dateFilter ? 'primary' : 'secondary'}
+                className="h-11 w-11 rounded-full border border-[var(--border-strong)] p-0"
                 onClick={() => {
                   const el = dateInputRef.current;
                   if (el && typeof el.showPicker === 'function') {
@@ -292,7 +293,6 @@ export function AdminSessionsPage({
                 aria-label="Pick date filter"
               >
                 <Calendar className="h-4 w-4" aria-hidden="true" />
-                {dateFilter ? formatDateDDMMYYYY(dateFilter) : null}
               </Button>
             </div>
             {dateFilter ? (
@@ -313,6 +313,7 @@ export function AdminSessionsPage({
                 </span>
               ) : null}
             </div>
+            <p className="text-xs text-[var(--text-muted)]">Swipe through to select cards.</p>
             <div
               ref={cardsRef}
               onScroll={(event) => {

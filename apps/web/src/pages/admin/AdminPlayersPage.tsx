@@ -8,7 +8,7 @@ import {
   useState,
   type FormEvent,
 } from 'react';
-import { CheckCircle2, QrCode, Search, Trash2, Upload, UserPlus } from 'lucide-react';
+import { Calendar, CheckCircle2, QrCode, Search, Trash2, Trophy, Upload, UserPlus } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
 import {
   CheckinRecord,
@@ -327,12 +327,13 @@ export function AdminPlayersPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button haptic disabled={!canAdmit} onClick={() => openAdmitAction('qr')}>
+          <Button className="rounded-full px-4" haptic disabled={!canAdmit} onClick={() => openAdmitAction('qr')}>
             <QrCode className="h-4 w-4" aria-hidden="true" />
             Scan QR
           </Button>
           <Button
             variant="secondary"
+            className="rounded-full px-4"
             disabled={!canAdmit}
             onClick={() => openAdmitAction('walkin')}
           >
@@ -386,11 +387,42 @@ export function AdminPlayersPage() {
         </div>
       ) : null}
 
-      <BottomSheet open={Boolean(eventPickerAction)} onClose={() => setEventPickerAction(null)} title="Choose an active event">
-        <div className="divide-y divide-[var(--border)]">
-          {activeEvents.map((event) => <button key={`${event.kind}:${event.id}`} type="button" className="flex min-h-11 w-full items-center px-2 text-left text-sm font-medium hover:bg-[var(--surface-muted)]" onClick={() => { setSelectedEventKey(`${event.kind}:${event.id}`); if (eventPickerAction === 'qr') setQrOpen(true); if (eventPickerAction === 'walkin') setWalkInOpen(true); setEventPickerAction(null); }}>{event.label}</button>)}
+      <CenteredDialog
+        open={Boolean(eventPickerAction)}
+        onClose={() => setEventPickerAction(null)}
+        title="Choose an active event"
+        actions={(
+          <div className="flex justify-end">
+            <Button className="min-w-24 rounded-full px-5" variant="secondary" onClick={() => setEventPickerAction(null)}>Cancel</Button>
+          </div>
+        )}
+      >
+        <div className="space-y-3">
+          <p className="text-sm leading-relaxed text-[var(--text-2)]">
+            Select the open session or live tournament where you want to admit players.
+          </p>
+          <div className="space-y-2">
+            {activeEvents.map((event) => (
+              <button
+                key={`${event.kind}:${event.id}`}
+                type="button"
+                className="flex min-h-12 w-full min-w-0 items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-left text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-muted)] focus-visible:outline-2 focus-visible:outline-[var(--sport-accent)]"
+                onClick={() => {
+                  setSelectedEventKey(`${event.kind}:${event.id}`);
+                  if (eventPickerAction === 'qr') setQrOpen(true);
+                  if (eventPickerAction === 'walkin') setWalkInOpen(true);
+                  setEventPickerAction(null);
+                }}
+              >
+                {event.kind === 'session'
+                  ? <Calendar className="h-5 w-5 shrink-0 text-[var(--sport-accent)]" aria-hidden="true" />
+                  : <Trophy className="h-5 w-5 shrink-0 text-[var(--sport-accent)]" aria-hidden="true" />}
+                <span className="min-w-0 flex-1 break-words">{event.label}</span>
+              </button>
+            ))}
+          </div>
         </div>
-      </BottomSheet>
+      </CenteredDialog>
 
       {feedback ? (
         <div
@@ -506,6 +538,7 @@ export function AdminPlayersPage() {
                       ) : (
                         <Button
                           size="md"
+                          className="rounded-full px-4"
                           haptic
                           disabled={busy}
                           onClick={() => admitToSelectedEvent(p, 'manual', null)}
@@ -549,13 +582,21 @@ export function AdminPlayersPage() {
         </Suspense>
       </BottomSheet>
 
-      {/* Check-in Quick-Add Sheet */}
-      <BottomSheet
+      {/* Check-in Quick-Add Dialog */}
+      <CenteredDialog
         open={walkInOpen}
         onClose={() => setWalkInOpen(false)}
         title="Check-in Player"
+        actions={(
+          <div className="flex flex-wrap justify-end gap-2">
+            <CancelFormButton className="rounded-full px-4" onDiscard={() => setWalkInOpen(false)} />
+            <Button className="rounded-full px-5" type="submit" form="walkin-form" haptic disabled={busy}>
+              {busy ? 'Adding…' : 'Add & Admit'}
+            </Button>
+          </div>
+        )}
       >
-        <form onSubmit={handleWalkInSubmit} className="space-y-4">
+        <form id="walkin-form" onSubmit={handleWalkInSubmit} className="space-y-4">
           <div>
             <label className="mb-1 block text-sm font-medium" htmlFor="walkin-name">
               Player name
@@ -584,14 +625,8 @@ export function AdminPlayersPage() {
               className="min-h-12 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3"
             />
           </div>
-          <div className="flex justify-end gap-2">
-            <CancelFormButton onDiscard={() => setWalkInOpen(false)} />
-            <Button type="submit" haptic disabled={busy}>
-              Add &amp; Admit
-            </Button>
-          </div>
         </form>
-      </BottomSheet>
+      </CenteredDialog>
 
       {/* CSV Ticket Import Sheet */}
       <BottomSheet

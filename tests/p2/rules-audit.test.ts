@@ -245,6 +245,31 @@ describe('P2: Firestore Security Rules Audit (Sessions, Players, Sport Isolation
     }));
   });
 
+  it('allows creating a scheduled tournament and its tiers in one atomic batch', async () => {
+    const adminDb = testEnv.authenticatedContext(archeryAdminUid).firestore();
+    const tournamentRef = doc(adminDb, 'sports', 'archery', 'tournaments', 'new-tournament');
+    const tierRef = doc(tournamentRef, 'tiers', 'tier-1');
+    const createBatch = writeBatch(adminDb);
+    createBatch.set(tournamentRef, {
+      name: 'New Tournament',
+      date: '2026-12-09',
+      totalRoundsPerDay: 2,
+      status: 'scheduled',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    createBatch.set(tierRef, {
+      orderIndex: 0,
+      name: 'First challenge',
+      ruleText: 'Complete the first challenge.',
+      points: 2,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await assertSucceeds(createBatch.commit());
+  });
+
   it('prevents a player from reading another player’s profile, phone, check-ins, or entries', async () => {
     const dbA = testEnv.authenticatedContext(playerAUid).firestore();
 

@@ -555,6 +555,14 @@ export function AdminCheckinPage({
   }, [queueStateSignature]);
 
   const filteredPlayers = players.filter((p) => p.name.toLowerCase().includes(enrollSearch.toLowerCase()) || p.phone.includes(enrollSearch));
+  const enrolledPlayerIds = new Set(
+    selectedEvent?.kind === 'session'
+      ? checkins.map((checkin) => checkin.id)
+      : tEntries.map((entry) => entry.id)
+  );
+  const eligibleFilteredPlayers = filteredPlayers.filter((player) => !enrolledPlayerIds.has(player.id));
+  const allEligibleSelected = eligibleFilteredPlayers.length > 0
+    && eligibleFilteredPlayers.every((player) => selectedPlayers.includes(player.id));
   const feedbackFontSize = feedback
     ? Math.max(12, Math.min(16, Math.floor(((viewportWidth - 180) * 0.9) / (feedback.text.length * 0.55 || 1))))
     : 14;
@@ -798,7 +806,7 @@ export function AdminCheckinPage({
       </div>
 
       <div className="flex min-w-0 items-center gap-2">
-        {selectedEvent ? <Button className="min-h-11 shrink-0" disabled={selectedEvent.kind === 'session' && selectedEvent.session.status !== 'open'} onClick={() => { setEnrollSearch(''); setEnrollOpen(true); }}><UserPlus className="h-4 w-4" aria-hidden="true" /> Enroll Players</Button> : null}
+        {selectedEvent ? <Button className="min-h-11 shrink-0 rounded-full px-4" disabled={selectedEvent.kind === 'session' && selectedEvent.session.status !== 'open'} onClick={() => { setEnrollSearch(''); setSelectedPlayers([]); setEnrollOpen(true); }}><UserPlus className="h-4 w-4" aria-hidden="true" /> Enroll Players</Button> : null}
         <div className="h-11 min-h-11 min-w-0 flex-1" aria-live="polite">
         {feedback ? (
           <div
@@ -1137,13 +1145,28 @@ export function AdminCheckinPage({
             <Search className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
             <input aria-label="Search registered players" value={enrollSearch} onChange={(e) => setEnrollSearch(e.target.value)} className="min-w-0 flex-1 bg-transparent outline-none" placeholder="Search players" />
           </label>
+          <div className={`flex min-h-6 items-center ${eligibleFilteredPlayers.length === 0 ? 'opacity-60' : ''}`}>
+            <input
+              type="checkbox"
+              aria-label={enrollSearch ? 'Select all matching available players' : 'Select all available players'}
+              checked={allEligibleSelected}
+              disabled={eligibleFilteredPlayers.length === 0}
+              onChange={(event) => {
+                const visibleIds = new Set(eligibleFilteredPlayers.map((player) => player.id));
+                setSelectedPlayers((current) => event.target.checked
+                  ? [...new Set([...current, ...visibleIds])]
+                  : current.filter((id) => !visibleIds.has(id))
+                );
+              }}
+            />
+          </div>
           <div className="max-h-72 divide-y divide-[var(--border)] overflow-y-auto">
             {filteredPlayers.map((p) => {
               const alreadyAdded = selectedEvent?.kind === 'session' ? checkins.some((c) => c.id === p.id) : tEntries.some((e) => e.id === p.id);
               return <label key={p.id} className={`flex min-h-11 items-center gap-3 py-2 text-sm ${alreadyAdded ? 'opacity-50' : ''}`}><input type="checkbox" disabled={alreadyAdded} checked={alreadyAdded || selectedPlayers.includes(p.id)} onChange={(e) => setSelectedPlayers((current) => e.target.checked ? [...current, p.id] : current.filter((id) => id !== p.id))} /><span className="min-w-0 flex-1 truncate">{p.name}{alreadyAdded ? ' (already added)' : ''}</span></label>;
             })}
           </div>
-          <div className="flex justify-end"><Button disabled={busy || selectedPlayers.length === 0} onClick={() => void handleEnroll()}>{busy ? 'Enrolling…' : `Enroll ${selectedPlayers.length || ''}`}</Button></div>
+          <div className="flex justify-center sm:justify-end"><Button className="w-full max-w-full rounded-full px-5 sm:w-auto" disabled={busy || selectedPlayers.length === 0} onClick={() => void handleEnroll()}>{busy ? 'Enrolling…' : `Enroll ${selectedPlayers.length || ''}`}</Button></div>
         </div>
       </BottomSheet>
 

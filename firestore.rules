@@ -44,14 +44,10 @@ service cloud.firestore {
         && sessionDoc(sportId, sessionId).data.status == 'open';
     }
 
-    function isTournamentScheduled(sportId, tournamentId) {
+    function isScheduledTournamentBatch(sportId, tournamentId) {
       let tournamentPath = /databases/$(database)/documents/sports/$(sportId)/tournaments/$(tournamentId);
-      return exists(tournamentPath) && get(tournamentPath).data.status == 'scheduled';
-    }
-
-    function isAtomicScheduledTournamentEdit(sportId, tournamentId) {
-      let tournamentPath = /databases/$(database)/documents/sports/$(sportId)/tournaments/$(tournamentId);
-      return getAfter(tournamentPath).data.status == 'scheduled'
+      return existsAfter(tournamentPath)
+        && getAfter(tournamentPath).data.status == 'scheduled'
         && getAfter(tournamentPath).data.updatedAt == request.time;
     }
 
@@ -273,8 +269,7 @@ service cloud.firestore {
         match /tiers/{tierId} {
           allow read: if isActiveMember(sportId);
           allow create, update: if isSportAdmin(sportId)
-            && isTournamentScheduled(sportId, tournamentId)
-            && isAtomicScheduledTournamentEdit(sportId, tournamentId)
+            && isScheduledTournamentBatch(sportId, tournamentId)
             && request.resource.data.keys().hasOnly(['orderIndex', 'name', 'ruleText', 'points', 'createdAt', 'updatedAt'])
             && request.resource.data.orderIndex is int
             && request.resource.data.orderIndex >= 0
@@ -284,8 +279,7 @@ service cloud.firestore {
             && request.resource.data.points is number
             && request.resource.data.updatedAt == request.time;
           allow delete: if isSportAdmin(sportId)
-            && isTournamentScheduled(sportId, tournamentId)
-            && isAtomicScheduledTournamentEdit(sportId, tournamentId);
+            && isScheduledTournamentBatch(sportId, tournamentId);
         }
 
         // Entries: derived fields (currentTierId, status) written ONLY by Functions

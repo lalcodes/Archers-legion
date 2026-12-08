@@ -10,6 +10,7 @@ export function ConfirmDialog({
   onConfirm,
   confirmLabel = 'Confirm',
   dismissLabel = 'No',
+  buttonClassName,
 }: {
   open: boolean;
   title: string;
@@ -18,6 +19,7 @@ export function ConfirmDialog({
   onConfirm: () => void | Promise<void>;
   confirmLabel?: string;
   dismissLabel?: string;
+  buttonClassName?: string;
 }) {
   const submitted = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -54,8 +56,8 @@ export function ConfirmDialog({
       title={title}
       actions={(
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" disabled={busy} onClick={close}>{dismissLabel}</Button>
-          <Button variant="primary" disabled={busy} onClick={() => void confirm()}>
+          <Button className={buttonClassName} variant="secondary" disabled={busy} onClick={close}>{dismissLabel}</Button>
+          <Button className={buttonClassName} variant="primary" disabled={busy} onClick={() => void confirm()}>
             {busy ? 'Working…' : confirmLabel}
           </Button>
         </div>
@@ -67,17 +69,18 @@ export function ConfirmDialog({
   );
 }
 
-export function CancelFormButton({ onDiscard }: { onDiscard: () => void }) {
+export function CancelFormButton({ onDiscard, className }: { onDiscard: () => void; className?: string }) {
   const [confirming, setConfirming] = useState(false);
   return (
     <>
-      <Button variant="secondary" onClick={() => setConfirming(true)}>Cancel</Button>
+      <Button className={className} variant="secondary" onClick={() => setConfirming(true)}>Cancel</Button>
       <ConfirmDialog
         open={confirming}
         title="Discard this form?"
         message="Any unsaved changes will be lost."
         dismissLabel="Keep editing"
         confirmLabel="Discard"
+        buttonClassName={className}
         onClose={() => setConfirming(false)}
         onConfirm={onDiscard}
       />

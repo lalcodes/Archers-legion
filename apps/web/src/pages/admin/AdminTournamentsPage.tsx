@@ -14,6 +14,7 @@ import {
   Minus,
   FileText,
   Eye,
+  Search,
 } from 'lucide-react';
 import {
   formatDateDDMMYYYY,
@@ -109,6 +110,9 @@ export function AdminTournamentsPage({
   const cardsRef = useRef<HTMLDivElement | null>(null);
   const editLoadId = useRef(0);
   const [cardIndex, setCardIndex] = useState(0);
+  const [searchText, setSearchText] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
+  const dateInputRef = useRef<HTMLInputElement | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editingTournament, setEditingTournament] = useState<TournamentRecord | null>(null);
@@ -212,14 +216,20 @@ export function AdminTournamentsPage({
   );
 
   const sortedTournaments = useMemo(() => {
-    return [...tournaments].sort((a, b) => {
+    const query = searchText.trim().toLowerCase();
+    return [...tournaments].filter((tournament) => {
+      if (dateFilter && tournament.date !== dateFilter) return false;
+      return !query
+        || tournament.name.toLowerCase().includes(query)
+        || formatDateDDMMYYYY(tournament.date).toLowerCase().includes(query);
+    }).sort((a, b) => {
       const millis = (value: unknown) =>
         typeof (value as { toMillis?: () => number } | undefined)?.toMillis === 'function'
           ? (value as { toMillis: () => number }).toMillis()
           : 0;
       return millis(b.createdAt) - millis(a.createdAt) || b.id.localeCompare(a.id);
     });
-  }, [tournaments]);
+  }, [tournaments, searchText, dateFilter]);
 
   useEffect(() => {
     setCardIndex(0);
@@ -366,12 +376,52 @@ export function AdminTournamentsPage({
         />
       ) : (
         <>
-          <div className="flex items-center justify-between gap-2 pb-2">
-            <h2 className="text-sm font-bold tracking-tight">Tournament Cards</h2>
-            <span className="text-xs text-[var(--text-muted)]">
-              {Math.min(cardIndex + 1, sortedTournaments.length)}/{sortedTournaments.length}{' '}
-              {sortedTournaments.length === 1 ? 'tournament' : 'tournaments'}
-            </span>
+          <div className="space-y-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <label className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={searchText}
+                  onChange={(event) => setSearchText(event.target.value)}
+                  placeholder="Search tournaments..."
+                  aria-label="Search tournaments"
+                  className="min-h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] pr-3 pl-9 text-sm"
+                />
+              </label>
+              <div className="relative shrink-0">
+                <input
+                  ref={dateInputRef}
+                  type="date"
+                  value={dateFilter}
+                  onChange={(event) => setDateFilter(event.target.value)}
+                  aria-label="Filter tournaments by date"
+                  className="sr-only"
+                />
+                <Button
+                  variant={dateFilter ? 'primary' : 'secondary'}
+                  className="h-11 w-11 rounded-full border border-[var(--border-strong)] p-0"
+                  aria-label={dateFilter ? `Filter date ${formatDateDDMMYYYY(dateFilter)}` : 'Filter tournaments by date'}
+                  title="Filter by date"
+                  onClick={() => {
+                    const input = dateInputRef.current;
+                    if (input && typeof input.showPicker === 'function') input.showPicker();
+                    else input?.click();
+                  }}
+                >
+                  <Calendar className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </div>
+              {dateFilter ? <Button variant="ghost" onClick={() => setDateFilter('')}>Clear</Button> : null}
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold tracking-tight">Tournament Cards</h2>
+              <span className="text-xs text-[var(--text-muted)]">
+                {sortedTournaments.length > 0 ? `${Math.min(cardIndex + 1, sortedTournaments.length)}/${sortedTournaments.length}` : '0'}{' '}
+                {sortedTournaments.length === 1 ? 'tournament' : 'tournaments'}
+              </span>
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">Swipe through to select cards.</p>
           </div>
           <div
             ref={cardsRef}
@@ -459,6 +509,11 @@ export function AdminTournamentsPage({
               );
             })}
           </div>
+          {sortedTournaments.length === 0 ? (
+            <p className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--text-muted)]">
+              No tournaments match your search or date filter.
+            </p>
+          ) : null}
 
           {activeTournament ? (
             <div className="space-y-3">
