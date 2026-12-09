@@ -674,8 +674,17 @@ export function AdminTournamentsPage({
         open={createOpen}
         onClose={() => { editLoadId.current += 1; setCreateOpen(false); }}
         title={editingTournament ? 'Edit Tournament' : 'Create Tournament'}
+        centered
+        actions={(
+          <div className="flex flex-wrap justify-center gap-2">
+            <CancelFormButton className="min-w-28 rounded-full px-4" onDiscard={() => { editLoadId.current += 1; setCreateOpen(false); }} />
+            <Button className="min-w-28 rounded-full px-4" type="submit" form="tournament-form" haptic disabled={busy}>
+              {editingTournament ? 'Save Changes' : 'Create'}
+            </Button>
+          </div>
+        )}
       >
-        <form onSubmit={handleSave} className="space-y-4">
+        <form id="tournament-form" onSubmit={handleSave} className="space-y-4">
           {formError ? <div role="alert" className="rounded-xl border border-[var(--status-rejected-border)] bg-[var(--status-rejected-bg)] px-3 py-2 text-sm text-[var(--status-rejected-fg)]">{formError}</div> : null}
           <div>
             <label className="mb-1 block text-sm font-medium" htmlFor="t-name">
@@ -708,7 +717,7 @@ export function AdminTournamentsPage({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-medium">{terminology.tierPlural} ({customTiers.length}) · Max points: {formatPointsInput(maximumPoints)}</span>
+              <span className="text-sm font-medium">{terminology.tierPlural} ({customTiers.length}) · Total points: {formatPointsInput(maximumPoints)}</span>
               <Button
                 variant="secondary"
                 disabled={customTiers.length >= (Number(roundsPerDay) || 1)}
@@ -814,12 +823,6 @@ export function AdminTournamentsPage({
             </div>
           </div>
 
-          <div className="flex justify-end gap-2">
-            <CancelFormButton onDiscard={() => { editLoadId.current += 1; setCreateOpen(false); }} />
-            <Button type="submit" haptic disabled={busy}>
-              {editingTournament ? 'Save Changes' : 'Create'}
-            </Button>
-          </div>
         </form>
       </BottomSheet>
 
@@ -855,7 +858,7 @@ export function AdminTournamentsPage({
         open={Boolean(viewTournament)}
         onClose={() => setViewTournament(null)}
         title={viewTournament?.name ?? 'Tournament details'}
-        actions={<div className="flex justify-end"><Button variant="secondary" onClick={() => setViewTournament(null)}>Close</Button></div>}
+        actions={<div className="flex flex-wrap justify-center gap-2"><Button className="min-w-28 rounded-full px-4" variant="secondary" onClick={() => setViewTournament(null)}>Close</Button></div>}
       >
         {viewTournament ? (
           <div className="space-y-4 text-sm text-[var(--text-2)]">
@@ -863,7 +866,7 @@ export function AdminTournamentsPage({
               <p><strong className="text-[var(--text)]">Date</strong><br />{formatDateDDMMYYYY(viewTournament.date)}</p>
               <p><strong className="text-[var(--text)]">Status</strong><br />{tournamentStatusToChip(viewTournament.status).label}</p>
               <p><strong className="text-[var(--text)]">{terminology.playUnitPlural} per player</strong><br />{viewTournament.totalRoundsPerDay}</p>
-              <p><strong className="text-[var(--text)]">Maximum score</strong><br />{viewTiersLoading ? 'Loading…' : formatPointsInput(viewTiers.reduce((total, tier) => total + Math.max(0, tier.points), 0))}</p>
+              <p><strong className="text-[var(--text)]">Total points</strong><br />{viewTiersLoading ? 'Loading…' : formatPointsInput(viewTiers.reduce((total, tier) => total + Math.max(0, tier.points), 0))}</p>
               <p className="col-span-2"><strong className="text-[var(--text)]">Time</strong><br />{viewTournament.date} · {viewTournament.totalRoundsPerDay} {terminology.playUnitPlural} per player</p>
             </div>
             <h3 className="font-semibold text-[var(--text)]">{terminology.tierPlural}</h3>
@@ -886,11 +889,12 @@ export function AdminTournamentsPage({
         onClose={() => setEndConfirmTarget(null)}
         title="End Tournament?"
         actions={(
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setEndConfirmTarget(null)}>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button className="min-w-28 rounded-full px-4" variant="secondary" onClick={() => setEndConfirmTarget(null)}>
               No
             </Button>
             <Button
+              className="min-w-28 rounded-full px-4"
               variant="danger"
               onClick={async () => {
                 if (!endConfirmTarget) return;

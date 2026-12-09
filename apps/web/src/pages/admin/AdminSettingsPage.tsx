@@ -133,13 +133,14 @@ export function AdminSettingsPage() {
             : 'Confirm Clear Registered Players'
         }
         actions={(
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setClearScope(null)}>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button className="min-w-28 rounded-full px-4" variant="secondary" onClick={() => setClearScope(null)}>
               No
             </Button>
             <Button
               type="submit"
               form="clear-data-confirm-form"
+              className="min-w-28 rounded-full px-4"
               variant="danger"
               disabled={busy || confirmText.trim() !== requiredPhrase}
             >

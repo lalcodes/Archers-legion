@@ -705,6 +705,9 @@ export function AdminCheckinPage({
     <div className="space-y-4">
       {/* Modern Custom Event Selector */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 shadow-xs">
+        {activeEvents.length > 0 ? (
+          <p className="w-full text-center text-xs text-[var(--text-muted)]">Choose an event from the dropdown.</p>
+        ) : null}
         <div className="relative min-w-0 flex-1" ref={dropdownRef}>
           <button
             type="button"
@@ -802,7 +805,6 @@ export function AdminCheckinPage({
             </div>
           ) : null}
         </div>
-
       </div>
 
       <div className="flex min-w-0 items-center gap-2">
@@ -1229,11 +1231,12 @@ export function AdminCheckinPage({
         onClose={() => setRemoveTarget(null)}
         title="Remove Player?"
         actions={(
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setRemoveTarget(null)}>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button className="min-w-28 rounded-full px-4" variant="secondary" onClick={() => setRemoveTarget(null)}>
               No
             </Button>
             <Button
+              className="min-w-28 rounded-full px-4"
               variant="danger"
               onClick={async () => {
                 if (!removeTarget) return;

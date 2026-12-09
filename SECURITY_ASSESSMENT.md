@@ -8,10 +8,17 @@ This document is maintained incrementally across each build phase (Section 13 & 
 
 ### Cloud Functions Inventory & Access Control
 
-| Function | Type | App Check | `checkRevoked` | Who May Call |
+| Function | Trigger / limit | App Check | Auth / revocation | Authorization |
 |---|---|---|---|---|
-| `ensurePlayerProfile` | Callable v2 (`maxInstances: 20`) | Enforced in deployed envs (`FUNCTIONS_EMULATOR !== 'true'`) | Yes (`auth.getUser` checks `disabled` & `tokensValidAfterTime`) | Any Phone-OTP authenticated user (`sign_in_provider === 'phone'`) with a verified `phone_number` |
-| `revokeAdminSession` | Callable v2 (`maxInstances: 5`) | Enforced in deployed envs (`FUNCTIONS_EMULATOR !== 'true'`) | Yes (`auth.getUser` checks `disabled` & `tokensValidAfterTime`) | Active `admin` of the specified `sportId` (verified via `sports/{sportId}/members/{uid}`) |
+| `ensurePlayerProfile` | Callable v2; max 20 instances | Enforced when deployed | Required; checks disabled account and revoked tokens | Any signed-in Phone-OTP user with verified `phone_number`; it does not grant admin membership |
+| `revokeAdminSession` | Callable v2; max 5 instances | Enforced when deployed | Required; checks disabled account and revoked tokens | Active admin in the requested sport |
+| `adminClearData` | Callable v2; max 5 instances | Enforced when deployed | Required; checks disabled account and revoked tokens | Active admin in the requested sport |
+| `adminRemoveFromEvent` | Callable v2; max 20 instances | Enforced when deployed | Required; checks disabled account and revoked tokens | Active admin in the requested sport |
+| `enrollTournamentPlayer` | Callable v2; max 20 instances | Enforced when deployed | Required; checks disabled account and revoked tokens | Active admin in the requested sport |
+| `onCheckinCreated` | Firestore check-in create trigger | N/A (event trigger) | N/A (not callable by a user) | Source writes are constrained by Firestore Rules; function uses the Admin SDK to write derived fields and audit data |
+| `onRoundEventCreated` | Firestore round-event create trigger | N/A (event trigger) | N/A (not callable by a user) | Source event writes are constrained by Firestore Rules; function validates the event and updates derived state transactionally |
+| `onSessionUpdated` | Firestore session update trigger | N/A (event trigger) | N/A (not callable by a user) | Source session writes are constrained by Firestore Rules; function recalculates check-in round fields |
+| `onTournamentAttemptCreated` | Firestore tournament-attempt create trigger | N/A (event trigger) | N/A (not callable by a user) | Source attempt writes are constrained by Firestore Rules; function validates attempts and updates derived tournament state |
 
 ### P1 Checklist & Controls Verified
 
@@ -25,9 +32,9 @@ This document is maintained incrementally across each build phase (Section 13 & 
    - `revokeAdminSession` calls `auth.revokeRefreshTokens(uid)` and logs `admin_session_revoked` to `auditLog`.
    - `requireAuth` checks `user.disabled` and `auth_time < floor(tokensValidAfterTime / 1000)` on every sensitive callable. Verified by P1 emulator test.
 4. **Phone OTP abuse protections:**
-   - App Check (`ReCaptchaV3Provider`) initialized in `apps/web/src/lib/firebase.ts` and enforced on Functions.
+   - App Check (`ReCaptchaEnterpriseProvider`) is initialized in `apps/web/src/lib/firebase.ts` when `VITE_RECAPTCHA_SITE_KEY` is configured; callable Functions enforce App Check in deployed environments. The emulator bypass is limited to `FUNCTIONS_EMULATOR === 'true'`.
    - `ensurePlayerProfile` never reveals whether a phone number was previously registered as a walk-in; it only links/creates the caller's own verified phone record.
-   - *Production ops:* Configure SMS region allow-list, reCAPTCHA Enterprise/v3, and budget alerts in Firebase Console.
+   - *Production ops:* Configure an SMS region allow-list, register the reCAPTCHA Enterprise site key for App Check, and review billing budgets in Firebase Console / Google Cloud Console.
 5. **Custom claims / membership protection:**
    - `sports/{sportId}/members/{uid}` has `allow write: if false;` in `firestore.rules`. No client can grant or escalate roles.
    - `auditLog/{id}` has `allow write: if false;` and `allow read` scoped to `isSportAdmin(resource.data.sportId)`.
@@ -82,7 +89,7 @@ This document is maintained incrementally across each build phase (Section 13 & 
 
 ### P4 Checklist & Controls Verified (`tests/p4/rounds-security.test.ts`)
 
-1. **Section 11 math & bounds:** `evaluateRoundEvents()` enforces `roundsRemaining = roundsAllotted + sum(adjustments) - roundsPlayed >= 0`, `waiting -> shooting -> done` transitions, and rejects over-marking or negative-remaining adjustments.
+1. **Section 11 math & bounds:** `evaluateRoundEvents()` enforces `roundsRemaining = roundsAllotted + sum(adjustments) - roundsPlayed >= 0`, rejects over-marking or negative-remaining adjustments, and derives `shooting` from an active `stage` event; a played round alone remains `waiting` until no rounds remain, when status becomes `done`.
 2. **Append-only events & actor integrity:** `firestore.rules` enforces `allow update, delete: if false;` on `events`, `by == request.auth.uid`, and `isSessionOpen(sportId, sessionId)`.
 3. **Server-side trigger validation:** `onRoundEventCreated` processes each event idempotently in a transaction, marks invalid events `rejected: true`, updates derived fields (`roundsPlayed`, `roundsRemaining`, `status`), and writes an `auditLog` entry.
 
@@ -138,14 +145,21 @@ This document is maintained incrementally across each build phase (Section 13 & 
 - **A03 Injection:** Mitigated (Zod validation client+server, no `dangerouslySetInnerHTML`, QR payload sanitization, CSV formula-injection neutralization).
 - **A04 Insecure Design:** Mitigated (append-only events + transactional triggers, `doc ID = playerId` uniqueness).
 - **A05 Security Misconfiguration:** Mitigated (Hosting CSP, `X-Frame-Options: DENY`, `Permissions-Policy`, `runtimeCaching: []`).
-- **A06 Vulnerable Components:** Automated via `npm audit --audit-level=high` in `.github/workflows/ci.yml`.
+- **A06 Vulnerable Components:** CI runs `npm audit --omit=dev --audit-level=high`. This checks production dependencies only; it does not establish that development/emulator tooling is vulnerability-free. See the current dependency-audit note below.
 - **A07 Identification & Authentication Failures:** Mitigated (`checkRevoked: true`, `revokeRefreshTokens`, no public admin sign-up).
 - **A08 Software & Data Integrity Failures:** Mitigated (lockfile committed, CI gates, UUID idempotency).
 - **A09 Logging & Monitoring Failures:** Mitigated (`auditLog` + PII-free structured Cloud Logging).
 - **A10 SSRF:** N/A for MVP (no outbound URL fetching in Functions).
 
 ### P8 Pre-Release Ops Checklist (Staging/Prod)
-1. Enable **App Check** (reCAPTCHA v3/Enterprise) in Firebase Console for Auth, Firestore, and Functions.
+1. Confirm the production web app is registered for **App Check** with reCAPTCHA Enterprise and the matching production site key is available as `VITE_RECAPTCHA_SITE_KEY`. Callable Functions enforce App Check in deployed environments. Check Firebase Console enforcement separately for other services; it is not configured by this repository.
 2. Restrict Browser API Key by HTTP referrer in GCP Console.
-3. Configure **SMS region allow-list** and **GCP Billing Budget Alerts**.
-4. Schedule **Firestore automated exports** to a restricted GCS bucket.
+3. Configure and periodically review the **SMS region allow-list** and **Cloud Billing budget alerts** in the console; repository configuration cannot confirm their current state.
+4. If production backups/exports are required, configure a restricted Cloud Storage destination, retention, access controls, and a budget. Automated exports are not configured in this repository and may incur charges.
+
+### Current dependency-audit scope (10 December 2026)
+
+- The CI gate in `.github/workflows/ci.yml` runs `npm audit --omit=dev --audit-level=high`. The production-only audit was last confirmed with zero high-severity findings; the full development dependency graph is excluded from that gate.
+- A full audit of the current lockfile reported **1 high and 15 moderate findings**, all through development/build tooling. The high finding is `tar@7.5.24`, pulled in by `firebase-tools@15.38.1` and its `superstatic` / `node-gyp` dependency path. The moderate findings include transitive `@opentelemetry/core`, `glob`, `minimatch`, and `uuid` packages.
+- Do not force `tar` to version 8 as a local override: it is a breaking major for the Firebase CLI / `node-gyp` dependency chain. Track the upstream Firebase CLI fix and update the lockfile when a compatible release is available. This is a known residual risk in tooling; the production-only audit does not resolve it.
+- The web dependency tree now resolves `@grpc/grpc-js@1.14.7` through Firebase 13.5.0. The earlier nested 1.9.x Firestore dependency is no longer present.
