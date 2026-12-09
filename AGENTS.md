@@ -7,10 +7,10 @@ Archers Legion is a mobile-first React Progressive Web App for sports training a
 ## Structure and data flow
 
 - `apps/web`: React 19, TypeScript, Vite, Tailwind CSS 4, Firebase client SDK, and PWA configuration. `src/pages` contains admin/player screens, `src/components` shared UI, `src/repositories` Firestore access, `src/lib` Firebase/auth helpers, and `src/modules` sport-specific UI.
-- `functions`: Firebase Cloud Functions v2 in TypeScript. `src` contains auth, check-in, round, tournament, admin, and audit handlers. `src/seed.ts` creates a local/dev admin and initial sport membership.
+- `functions`: Firebase Cloud Functions v2 in TypeScript. `src` contains auth (`ensurePlayerProfile`, `revokeAdminSession`), check-in, round, tournament (`enrollTournamentPlayer`), and admin (`adminClearData`, `adminRemoveFromEvent`) handlers, plus audit helpers. `src/seed.ts` creates an admin and initial sport membership; it is emulator-only unless non-emulator seeding is explicitly enabled.
 - `packages/shared`: Zod schemas, shared types, sport module contracts/registry, and domain helpers used by both web and Functions.
 - `tests`: Vitest unit, Firestore Rules, Functions, and security suites organized by phase.
-- Root Firebase configuration, `firestore.rules`, and `firestore.indexes.json` configure emulators/deployment and database access.
+- Root Firebase configuration, `firestore.rules`, and `firestore.indexes.json` configure emulators/deployment and database access. Hosting uses deploy target `main`, mapped in `.firebaserc` to the `archerslegion` site for the `prod` project only.
 - `docs/ADDING_A_SPORT.md`, `DECISIONS.md`, and `SECURITY_ASSESSMENT.md` contain design and security guidance. Read these before changing related behavior.
 
 Typical data flow: the web app authenticates with Firebase Auth, reads the active sport's membership and scoped Firestore data, and subscribes to live updates. Admin actions write validated session/check-in/round/tournament data through repositories or callable Functions. Firestore Rules authorize direct client access; Cloud Functions process trusted onboarding and append-only event records, update derived counts transactionally, and write audit records. Player pages query records scoped to the signed-in UID and sport. Firestore uses memory-only web caching to prevent private records from persisting between users; the service worker caches only app-shell assets.
@@ -23,9 +23,19 @@ Typical data flow: the web app authenticates with Firebase Auth, reads the activ
 - `npm run build`: build shared package, Functions, and web app.
 - `npm run typecheck`: type-check all workspaces.
 - `npm run dev`: start the Vite web development server.
-- `npm run emulators`: start Auth, Firestore, Functions, and Hosting emulators (plus the Emulator UI).
+- Local emulator note: `npm run emulators` currently starts Auth, Firestore, Functions, and Hosting, but fails target validation because Hosting target `main` is mapped only for `prod`, while the default project is `archers-legion-dev`. For local app development, build the Functions source and start only the needed services:
+  ```powershell
+  npm run build:functions:deploy
+  npx firebase emulators:start --only auth,firestore,functions --project archers-legion-dev
+  ```
+  Run the Vite app separately with `npm run dev`. Do not point local emulators at `prod` to work around the target mismatch.
 - Seed while emulators are running (PowerShell): `$env:FIRESTORE_EMULATOR_HOST='127.0.0.1:8080'; $env:FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:9099'; npm run seed`. Configure the seed account through `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, and `SEED_ADMIN_NAME` in local environment; seed passwords must be at least 12 characters.
-- `npm test`: runs all discovered suites and requires Auth, Firestore, and Functions emulators for emulator-backed tests. `npm run test:p1`, `npm run test:p2`, `npm run test:p3`, and `npm run test:functions` orchestrate their required emulators. `npm run test:p2b` and `npx vitest run tests/p5` are emulator-independent.
+- `npm test`: runs all discovered suites and requires Auth, Firestore, and Functions emulators for emulator-backed tests. `npm run test:p1`, `npm run test:p2`, `npm run test:p3`, and `npm run test:functions` orchestrate their required emulators. `npm run test:p2b` and `npx vitest run tests/p5` are emulator-independent. CI also runs P4 through `npx firebase emulators:exec --only auth,firestore,functions "vitest run tests/p4"`; there is no root `test:p4` script.
+
+## App Check and Hosting deployment
+
+- The web client currently initializes Firebase App Check with `ReCaptchaEnterpriseProvider` using `VITE_RECAPTCHA_SITE_KEY`; it is not currently configured with `ReCaptchaV3Provider`. Emulator Functions disable App Check enforcement because the Emulator Suite has no App Check emulator; deployed callable Functions enforce it.
+- `.firebaserc` maps Hosting target `main` to Hosting site `archerslegion` only under project `archers-legion-prod` (`prod` alias). For the configured target, deploy with `npx firebase deploy --only hosting:main --project prod`. Do not use `hosting:main` with the `dev` alias unless a dev target mapping is intentionally added.
 
 ## Conventions
 
@@ -41,6 +51,6 @@ Typical data flow: the web app authenticates with Firebase Auth, reads the activ
 ## Known repository observations
 
 - `.env` is local and ignored by Git. Do not inspect, print, or commit its values; seed passwords must be unique and at least 12 characters.
-- No `AGENTS.md`, `GEMINI.md`, `.agent`, or `.agents` project notes were present when this guide was created.
-- The package manifests use semver ranges and the lockfile pins installed versions. CI runs `npm audit --audit-level=high`; verify dependency freshness/security through that workflow rather than assuming a version is outdated from its number alone.
+- This guide is the project-level `AGENTS.md`. At the time it was created, no separate `GEMINI.md`, `.agent`, or `.agents` project notes were present.
+- The package manifests use semver ranges and the lockfile pins installed versions. CI runs `npm audit --omit=dev --audit-level=high` for deployable dependencies; development and emulator tooling may still have audit findings and should be tracked separately.
 - `apps/web/dist`, `functions/lib`, and `packages/shared/dist` are generated build outputs; do not edit them by hand.
