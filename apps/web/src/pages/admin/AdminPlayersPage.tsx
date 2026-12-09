@@ -64,6 +64,8 @@ export function AdminPlayersPage() {
   const [searchText, setSearchText] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const [feedback, setFeedback] = useTransientFeedback<{ kind: 'success' | 'info' | 'error'; text: string }>();
 
   const [qrOpen, setQrOpen] = useState(false);
@@ -551,11 +553,14 @@ export function AdminPlayersPage() {
                     <Button
                       variant="ghost"
                       onClick={() =>
-                        setRemoveTarget({
-                          targetType: 'registered_player',
-                          playerId: p.id,
-                          name: p.name,
-                        })
+                        {
+                          setRemoveError(null);
+                          setRemoveTarget({
+                            targetType: 'registered_player',
+                            playerId: p.id,
+                            name: p.name,
+                          });
+                        }
                       }
                       aria-label={`Remove registered player ${p.name}`}
                     >
@@ -573,7 +578,7 @@ export function AdminPlayersPage() {
       )}
 
       {/* Lazy QR Scanner Sheet */}
-      <BottomSheet open={qrOpen} onClose={() => setQrOpen(false)} title="Scan Booking QR">
+      <BottomSheet open={qrOpen} onClose={() => setQrOpen(false)} title="Scan Booking QR" centered>
         <Suspense fallback={<Skeleton className="h-64 w-full" />}>
           <LazyQrScannerView
             onScan={handleQrDecoded}
@@ -636,7 +641,7 @@ export function AdminPlayersPage() {
       >
         <form onSubmit={handleCsvSubmit} className="space-y-4">
           <p className="text-xs text-[var(--text-muted)]">
-            Paste rows as <code>ticketRef,name,phone</code> (max 500 rows).
+            Paste CSV text for tickets for the selected session. Each valid row creates a ticket and adds the player to your roster if they are not already there. Use one row per ticket, with columns <code>ticketRef,name,phone</code> (up to 500 rows). This field accepts pasted text, not a file upload.
           </p>
           <textarea
             rows={5}
@@ -658,7 +663,11 @@ export function AdminPlayersPage() {
       {/* Remove Confirmation Dialog */}
       <CenteredDialog
         open={Boolean(removeTarget)}
-        onClose={() => setRemoveTarget(null)}
+        onClose={() => {
+          if (removeBusy) return;
+          setRemoveError(null);
+          setRemoveTarget(null);
+        }}
         title={
           removeTarget?.targetType === 'registered_player'
             ? 'Remove Registered Player?'
@@ -666,27 +675,60 @@ export function AdminPlayersPage() {
         }
         actions={(
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setRemoveTarget(null)}>
+            <Button
+              variant="secondary"
+              disabled={removeBusy}
+              onClick={() => {
+                setRemoveError(null);
+                setRemoveTarget(null);
+              }}
+            >
               No
             </Button>
             <Button
               variant="danger"
+              disabled={removeBusy}
               onClick={async () => {
-                if (!removeTarget) return;
-                const fn = httpsCallable(functions, 'adminRemoveFromEvent');
-                await fn({
-                  sportId: activeSportId,
-                  targetType: removeTarget.targetType,
-                  eventId: removeTarget.eventId,
-                  playerId: removeTarget.playerId,
-                });
-                if (removeTarget.targetType === 'registered_player') {
-                  await refreshPlayers();
+                if (!removeTarget || removeBusy) return;
+                const target = removeTarget;
+                setRemoveBusy(true);
+                setRemoveError(null);
+                try {
+                  const fn = httpsCallable(functions, 'adminRemoveFromEvent');
+                  await fn({
+                    sportId: activeSportId,
+                    targetType: target.targetType,
+                    ...(target.eventId ? { eventId: target.eventId } : {}),
+                    playerId: target.playerId,
+                  });
+                  setRemoveTarget(null);
+                  if (target.targetType === 'registered_player') {
+                    try {
+                      await refreshPlayers();
+                    } catch {
+                      setFeedback({
+                        kind: 'info',
+                        text: 'Player was removed, but the list could not refresh. Reload the page to see the updated list.',
+                      });
+                      return;
+                    }
+                    setFeedback({ kind: 'success', text: 'Registered player removed.' });
+                  }
+                } catch (error: unknown) {
+                  const code =
+                    typeof error === 'object' && error !== null && 'code' in error &&
+                    typeof error.code === 'string'
+                      ? error.code
+                      : 'unknown';
+                  const message =
+                    error instanceof Error ? error.message : 'The request could not be completed.';
+                  setRemoveError(`${code}: ${message}`);
+                } finally {
+                  setRemoveBusy(false);
                 }
-                setRemoveTarget(null);
               }}
             >
-              Remove
+              {removeBusy ? 'Removing…' : 'Remove'}
             </Button>
           </div>
         )}
@@ -694,6 +736,11 @@ export function AdminPlayersPage() {
         <p className="text-sm text-[var(--text-muted)]">
           Are you sure you want to remove <strong>{removeTarget?.name}</strong>?
         </p>
+        {removeError ? (
+          <p role="alert" className="mt-3 rounded-xl border border-[var(--status-rejected-border)] bg-[var(--status-rejected-bg)] px-3 py-2 text-sm text-[var(--status-rejected-fg)]">
+            Removal failed: {removeError}
+          </p>
+        ) : null}
       </CenteredDialog>
     </div>
   );

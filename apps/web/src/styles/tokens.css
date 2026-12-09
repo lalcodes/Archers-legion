@@ -9,7 +9,7 @@
 
 :root {
   color-scheme: light;
-  --bg: #F8FAFC;
+  --bg: #FFFFFF;
   --card: #FFFFFF;
   --surface: var(--card);
   --surface-elevated: var(--card);
@@ -44,7 +44,7 @@
 
 .dark {
   color-scheme: dark;
-  --bg: #0B1220;
+  --bg: #151F32;
   --card: #151F32;
   --surface: var(--card);
   --surface-elevated: var(--surface-2);

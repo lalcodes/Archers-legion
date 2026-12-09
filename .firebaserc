@@ -4,5 +4,15 @@
     "dev": "archers-legion-dev",
     "staging": "archers-legion-staging",
     "prod": "archers-legion-prod"
-  }
+  },
+  "targets": {
+    "archers-legion-prod": {
+      "hosting": {
+        "main": [
+          "archerslegion"
+        ]
+      }
+    }
+  },
+  "etags": {}
 }

@@ -8,11 +8,13 @@ export function BottomSheet({
   onClose,
   title,
   children,
+  centered = false,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
+  centered?: boolean;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -31,7 +33,7 @@ export function BottomSheet({
     <AnimatePresence>
       {open ? (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center overflow-hidden bg-black/50 backdrop-blur-[1px] sm:items-center"
+          className={`fixed inset-0 z-50 flex justify-center overflow-hidden bg-black/50 p-3 backdrop-blur-[1px] sm:p-4 ${centered ? 'items-center' : 'items-end sm:items-center'}`}
           role="dialog"
           aria-modal="true"
           aria-label={title}
@@ -49,9 +51,9 @@ export function BottomSheet({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="safe-bottom relative z-10 max-h-[95dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl sm:rounded-2xl"
+            className={`relative z-10 max-h-[calc(100dvh-1.5rem)] w-full max-w-lg overflow-x-hidden overflow-y-auto border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl ${centered ? 'rounded-2xl' : 'safe-bottom rounded-t-2xl sm:rounded-2xl'}`}
           >
-            <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[var(--border-strong)] sm:hidden" />
+            {!centered ? <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[var(--border-strong)] sm:hidden" /> : null}
             <div className="mb-4 flex items-center justify-between gap-3">
               <h2 className="text-lg font-semibold text-[var(--text)]">{title}</h2>
               <button

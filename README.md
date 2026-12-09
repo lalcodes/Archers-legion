@@ -51,7 +51,7 @@ npm run test:p1
 
 ## Production deployment
 
-The Firebase `prod` alias targets `archers-legion-prod`. The production Firestore database is in Mumbai (`asia-south1`); callable Functions and Firestore triggers, plus the web callable client, use `asia-east2`, the nearest supported Functions region for that database. Before deployment, create `.env.production.local` from `.env.production.example` and fill it with the production Firebase Web App configuration and App Check reCAPTCHA v3 site key. This ignored file is used only for production builds; keep `.env` pointed at the development emulator so `npm run dev` stays local.
+The Firebase `prod` alias targets `archers-legion-prod`. The production Firestore database is in Mumbai (`asia-south1`); callable Functions and Firestore triggers, plus the web callable client, use `asia-east2`, the nearest supported Functions region for that database. Before deployment, create `.env.production.local` from `.env.production.example` and fill it with the production Firebase Web App configuration and App Check reCAPTCHA Enterprise site key. This ignored file is used only for production builds; keep `.env` pointed at the development emulator so `npm run dev` stays local.
 
 `npm run build:web:production` validates that all production values are present, emulators are disabled, and the web bundle targets the `prod` alias. Hosting runs this guarded build automatically before publishing. To deploy the complete backend and web app, create/configure the production Auth and Firestore resources first, then run:
 
