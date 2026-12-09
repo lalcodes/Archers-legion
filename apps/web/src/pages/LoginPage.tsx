@@ -91,13 +91,13 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-[var(--bg)] px-4 pb-6 pt-6">
+    <div className="flex min-h-[100dvh] flex-col bg-[var(--bg)] px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:pb-4 sm:pt-6">
       <div className="mx-auto flex w-full max-w-md justify-end">
         <GlobalHeaderActions />
       </div>
 
-      <div className="mx-auto flex w-full max-w-md flex-col items-center pt-12 sm:pt-16">
-        <span aria-hidden="true" className="mb-10 h-32 w-32 shrink-0 bg-[var(--sport-accent)] sm:mb-12 sm:h-36 sm:w-36" style={{ WebkitMaskImage: 'url(/icons/logo.svg)', maskImage: 'url(/icons/logo.svg)', WebkitMaskSize: 'contain', maskSize: 'contain', WebkitMaskRepeat: 'no-repeat', maskRepeat: 'no-repeat', WebkitMaskPosition: 'center', maskPosition: 'center' }} />
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center pt-2 sm:pt-16">
+        <span aria-hidden="true" className="mb-4 h-32 w-32 shrink-0 bg-[var(--sport-accent)] sm:mb-12 sm:h-36 sm:w-36" style={{ WebkitMaskImage: 'url(/icons/logo.svg)', maskImage: 'url(/icons/logo.svg)', WebkitMaskSize: 'contain', maskSize: 'contain', WebkitMaskRepeat: 'no-repeat', maskRepeat: 'no-repeat', WebkitMaskPosition: 'center', maskPosition: 'center' }} />
         <Card className="min-h-[28rem] w-full overflow-hidden transition-[height] duration-200 ease-out">
           <CardHeader className="flex-col items-stretch gap-3">
             <h1 className="text-xl font-bold">Sign in</h1>
@@ -272,6 +272,27 @@ export function LoginPage() {
           </CardContent>
         </Card>
       </div>
+
+      <footer className="mx-auto mt-3 flex w-full max-w-md flex-col items-center gap-1 text-center sm:mt-8 sm:gap-2">
+        <span
+          role="img"
+          aria-label="Hive logo"
+          className="h-5 w-[30px] bg-[var(--text-muted)]"
+          style={{
+            maskImage: 'url(/icons/hive-logo.svg)',
+            WebkitMaskImage: 'url(/icons/hive-logo.svg)',
+            maskSize: 'contain',
+            WebkitMaskSize: 'contain',
+            maskRepeat: 'no-repeat',
+            WebkitMaskRepeat: 'no-repeat',
+            maskPosition: 'center',
+            WebkitMaskPosition: 'center',
+          }}
+        />
+        <p className="font-silkscreen text-[10px] text-[var(--text-muted)]">
+          DEVELOPED · MAINTAINED @LALCODES
+        </p>
+      </footer>
     </div>
   );
 }

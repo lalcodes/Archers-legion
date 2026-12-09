@@ -3,11 +3,13 @@
 @theme {
   --font-sans: "Google Sans", "Inter Variable", system-ui, -apple-system, sans-serif;
   --font-aldrich: "Aldrich", system-ui, sans-serif;
+  --font-silkscreen: "Silkscreen", system-ui, sans-serif;
   --radius-card: 1rem;
   --radius-control: 0.75rem;
 }
 
 :root {
+  --login-logo-filter: brightness(0);
   color-scheme: light;
   --bg: #FFFFFF;
   --card: #FFFFFF;
@@ -43,6 +45,7 @@
 }
 
 .dark {
+  --login-logo-filter: brightness(0) invert(1);
   color-scheme: dark;
   --bg: #151F32;
   --card: #151F32;
@@ -97,6 +100,10 @@ h1, h2, h3, h4 {
 
 .font-aldrich {
   font-family: var(--font-aldrich);
+}
+
+.font-silkscreen {
+  font-family: var(--font-silkscreen);
 }
 
 .safe-bottom {
