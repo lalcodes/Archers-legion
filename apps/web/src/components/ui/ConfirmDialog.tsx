@@ -55,9 +55,9 @@ export function ConfirmDialog({
       onClose={close}
       title={title}
       actions={(
-        <div className="flex justify-end gap-2">
-          <Button className={buttonClassName} variant="secondary" disabled={busy} onClick={close}>{dismissLabel}</Button>
-          <Button className={buttonClassName} variant="primary" disabled={busy} onClick={() => void confirm()}>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button className={`min-w-28 rounded-full px-4 ${buttonClassName ?? ''}`} variant="secondary" disabled={busy} onClick={close}>{dismissLabel}</Button>
+          <Button className={`min-w-28 rounded-full px-4 ${buttonClassName ?? ''}`} variant="primary" disabled={busy} onClick={() => void confirm()}>
             {busy ? 'Working…' : confirmLabel}
           </Button>
         </div>

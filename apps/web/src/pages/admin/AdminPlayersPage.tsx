@@ -674,8 +674,9 @@ export function AdminPlayersPage() {
             : 'Remove Player from Event?'
         }
         actions={(
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-center gap-2">
             <Button
+              className="min-w-28 rounded-full px-4"
               variant="secondary"
               disabled={removeBusy}
               onClick={() => {
@@ -686,6 +687,7 @@ export function AdminPlayersPage() {
               No
             </Button>
             <Button
+              className="min-w-28 rounded-full px-4"
               variant="danger"
               disabled={removeBusy}
               onClick={async () => {

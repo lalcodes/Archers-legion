@@ -19,7 +19,7 @@
     "test": "vitest run",
     "test:rules": "npm run build:functions:deploy && firebase emulators:exec --only auth,firestore \"vitest run tests/p2\"",
     "test:functions": "npm run build:functions:deploy && firebase emulators:exec --only auth,firestore,functions \"vitest run tests/p4\"",
-    "test:p1": "npm run build:functions:deploy && firebase emulators:exec --only auth,firestore,functions \"vitest run tests/p1\"",
+    "test:p1": "npm run build:functions:deploy && firebase emulators:exec --project demo-archers-legion --only auth,firestore,functions \"vitest run tests/p1\"",
     "test:p2": "firebase emulators:exec --only auth,firestore \"vitest run tests/p2\"",
     "test:p2b": "vitest run tests/p2b",
     "test:p3": "npm run build:functions:deploy && firebase emulators:exec --only auth,firestore,functions \"vitest run tests/p3\"",

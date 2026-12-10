@@ -453,8 +453,17 @@ export function AdminSessionsPage({
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
         title={editing ? 'Edit Session' : 'Create Session'}
+        centered
+        actions={(
+          <div className="flex flex-wrap justify-center gap-2">
+            <CancelFormButton className="min-w-28 rounded-full px-4" onDiscard={() => setSheetOpen(false)} />
+            <Button className="min-w-28 rounded-full px-4" type="submit" form="session-form" haptic disabled={saving}>
+              {saving ? 'Saving...' : editing ? 'Save Changes' : 'Create Session'}
+            </Button>
+          </div>
+        )}
       >
-        <form onSubmit={handleSave} className="space-y-4">
+        <form id="session-form" onSubmit={handleSave} className="space-y-4">
           {formError ? (
             <div
               role="alert"
@@ -556,12 +565,6 @@ export function AdminSessionsPage({
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <CancelFormButton onDiscard={() => setSheetOpen(false)} />
-            <Button type="submit" haptic disabled={saving}>
-              {saving ? 'Saving...' : editing ? 'Save Changes' : 'Create Session'}
-            </Button>
-          </div>
         </form>
       </BottomSheet>
 

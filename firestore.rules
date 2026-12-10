@@ -277,6 +277,7 @@ service cloud.firestore {
             && isValidString(request.resource.data.name, 1, 60)
             && isValidString(request.resource.data.ruleText, 1, 240)
             && request.resource.data.points is number
+            && request.resource.data.points >= 0
             && request.resource.data.updatedAt == request.time;
           allow delete: if isSportAdmin(sportId)
             && isScheduledTournamentBatch(sportId, tournamentId);

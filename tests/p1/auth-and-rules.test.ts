@@ -23,9 +23,10 @@ import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getFirestore as getAdminFirestore, FieldValue } from 'firebase-admin/firestore';
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 
-const PROJECT_ID = 'archers-legion-dev';
+const PROJECT_ID = 'demo-archers-legion';
+const FUNCTIONS_REGION = 'asia-east2';
 const AUTH_EMULATOR = 'http://127.0.0.1:9099';
-const FUNCTIONS_EMULATOR = `http://127.0.0.1:5001/${PROJECT_ID}/us-central1`;
+const FUNCTIONS_EMULATOR = `http://127.0.0.1:5001/${PROJECT_ID}/${FUNCTIONS_REGION}`;
 
 let testEnv: RulesTestEnvironment;
 
@@ -355,15 +356,6 @@ describe('P1: Auth, Roles, Deny-by-Default Rules, and Revocation', () => {
           createdAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
         });
-      for (const [sessionId, status] of [['open-session', 'open'], ['closed-session', 'closed']]) {
-        const sessionRef = adminDb.collection('sports').doc('archery').collection('sessions').doc(sessionId);
-        await sessionRef.set({ status });
-        await sessionRef.collection('checkins').doc('919876543219').set({ playerUid: null });
-      }
-      const tournamentRef = adminDb.collection('sports').doc('archery').collection('tournaments').doc('old-cup');
-      await tournamentRef.set({ status: 'closed' });
-      await tournamentRef.collection('entries').doc('919876543219').set({ playerUid: null });
-
       const signInRes = await fetch(
         `${AUTH_EMULATOR}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-api-key`,
         {
@@ -431,9 +423,9 @@ describe('P1: Auth, Roles, Deny-by-Default Rules, and Revocation', () => {
 
       // Pre-seed a walk-in player with this phone (uid: null)
       const adminDb = getAdminFirestore();
+      const sportRef = adminDb.collection('sports').doc('archery');
       await adminDb
-        .collection('sports')
-        .doc('archery')
+        .collection('sports').doc('archery')
         .collection('players')
         .doc('919876543219')
         .set({
@@ -444,6 +436,15 @@ describe('P1: Auth, Roles, Deny-by-Default Rules, and Revocation', () => {
           createdAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
         });
+
+      for (const [sessionId, status] of [['open-session', 'open'], ['closed-session', 'closed']]) {
+        const sessionRef = sportRef.collection('sessions').doc(sessionId);
+        await sessionRef.set({ status });
+        await sessionRef.collection('checkins').doc('919876543219').set({ playerUid: null });
+      }
+      const tournamentRef = sportRef.collection('tournaments').doc('old-cup');
+      await tournamentRef.set({ status: 'closed' });
+      await tournamentRef.collection('entries').doc('919876543219').set({ playerUid: null });
 
       const onboardRes = await callFunction('ensurePlayerProfile', idToken, {
         sportId: 'archery',
