@@ -1,3 +1,4 @@
+import { withUpdateProtection } from '../../lib/updateProtection';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import {
   Plus,
@@ -341,7 +342,7 @@ export function AdminTournamentsPage({
     }
   };
 
-  const handleSave = async (e: FormEvent) => {
+  const handleSave = withUpdateProtection(async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
     const cleanName = name.trim();
@@ -387,7 +388,7 @@ export function AdminTournamentsPage({
     } finally {
       setBusy(false);
     }
-  };
+  });
 
   if (loading) return <Skeleton className="h-44 w-full" />;
 
@@ -944,11 +945,11 @@ export function AdminTournamentsPage({
             <Button
               className="min-w-28 rounded-full px-4"
               variant="danger"
-              onClick={async () => {
+              onClick={withUpdateProtection(async () => {
                 if (!endConfirmTarget) return;
                 await setTournamentStatus(activeSportId, endConfirmTarget.id, 'closed');
                 setEndConfirmTarget(null);
-              }}
+              })}
             >
               End Tournament
             </Button>

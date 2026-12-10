@@ -7,6 +7,7 @@ import { SportProfileProvider } from './modules/SportProfileContext';
 import { AuthProvider } from './lib/auth';
 import { App } from './App';
 import { clearLegacyFirestoreCache } from './lib/firebase';
+import { AppUpdate } from './components/layout/AppUpdate';
 
 class ErrorBoundary extends Component<
   { children: ReactNode },
@@ -44,7 +45,7 @@ void clearLegacyFirestoreCache.finally(() => {
         <ThemeProvider>
           <SportProfileProvider>
             <AuthProvider>
-              <App />
+              <AppUpdate><App /></AppUpdate>
             </AuthProvider>
           </SportProfileProvider>
         </ThemeProvider>

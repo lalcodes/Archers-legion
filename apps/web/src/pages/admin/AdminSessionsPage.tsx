@@ -1,3 +1,4 @@
+import { withUpdateProtection } from '../../lib/updateProtection';
 import { CancelFormButton, ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Plus, Minus, Play, Square, XCircle, Pencil, Search, Calendar } from 'lucide-react';
@@ -164,7 +165,7 @@ export function AdminSessionsPage({
     setSheetOpen(true);
   };
 
-  const handleSave = async (e: FormEvent) => {
+  const handleSave = withUpdateProtection(async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setFormError(null);
@@ -219,11 +220,11 @@ export function AdminSessionsPage({
     } finally {
       setSaving(false);
     }
-  };
+  });
 
-  const handleStatusChange = async (session: SessionRecord, status: SessionStatus) => {
+  const handleStatusChange = withUpdateProtection(async (session: SessionRecord, status: SessionStatus) => {
     await updateSession(activeSportId, session.id, { status });
-  };
+  });
 
   return (
     <div className="space-y-4">

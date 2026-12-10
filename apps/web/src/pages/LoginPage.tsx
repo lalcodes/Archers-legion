@@ -1,3 +1,4 @@
+import { withUpdateProtection } from '../lib/updateProtection';
 import { useState, type FormEvent } from 'react';
 import { FirebaseError } from 'firebase/app';
 import type { ConfirmationResult } from 'firebase/auth';
@@ -46,7 +47,7 @@ export function LoginPage() {
     return false;
   };
 
-  const handleSendOtp = async (e: FormEvent) => {
+  const handleSendOtp = withUpdateProtection(async (e: FormEvent) => {
     e.preventDefault();
     if (!canConnect()) return;
     setBusy(true);
@@ -60,9 +61,9 @@ export function LoginPage() {
     } finally {
       setBusy(false);
     }
-  };
+  });
 
-  const handleConfirmOtp = async (e: FormEvent) => {
+  const handleConfirmOtp = withUpdateProtection(async (e: FormEvent) => {
     e.preventDefault();
     if (!confirmation || !canConnect()) return;
     setBusy(true);
@@ -74,9 +75,9 @@ export function LoginPage() {
     } finally {
       setBusy(false);
     }
-  };
+  });
 
-  const handleAdminSignIn = async (e: FormEvent<HTMLFormElement>) => {
+  const handleAdminSignIn = withUpdateProtection(async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setShowPassword(false);
     if (!canConnect()) return;
@@ -98,9 +99,9 @@ export function LoginPage() {
     } finally {
       setBusy(false);
     }
-  };
+  });
 
-  const handlePasswordReset = async (form: HTMLFormElement | null) => {
+  const handlePasswordReset = withUpdateProtection(async (form: HTMLFormElement | null) => {
     const emailInput = form?.elements.namedItem('email');
     const email = emailInput instanceof HTMLInputElement ? emailInput.value : '';
     if (!email.trim()) {
@@ -118,7 +119,7 @@ export function LoginPage() {
     } finally {
       setBusy(false);
     }
-  };
+  });
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-[var(--bg)] px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:pb-4 sm:pt-6">
@@ -192,6 +193,7 @@ export function LoginPage() {
                     </label>
                     <input
                       id="player-phone"
+                      data-update-empty="+91"
                       type="tel"
                       required
                       value={phone}
@@ -210,6 +212,7 @@ export function LoginPage() {
                     </label>
                     <input
                       id="player-name"
+                      data-update-empty=""
                       type="text"
                       maxLength={80}
                       value={playerName}
@@ -231,6 +234,7 @@ export function LoginPage() {
                     </label>
                     <input
                       id="otp-code"
+                      data-update-empty=""
                       type="text"
                       inputMode="numeric"
                       autoComplete="one-time-code"
@@ -265,6 +269,7 @@ export function LoginPage() {
                   </label>
                   <input
                     id="admin-email"
+                    data-update-empty=""
                     name="email"
                     type="email"
                     autoComplete="username"
@@ -280,6 +285,7 @@ export function LoginPage() {
                   <div className="relative">
                     <input
                       id="admin-password"
+                      data-update-empty=""
                       name="password"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
