@@ -29,6 +29,7 @@ import {
   TournamentStatus,
   TournamentTier,
   TournamentPointsSchema,
+  getTournamentDateKey,
 } from '@archers-legion/shared';
 import { db, functions } from '../lib/firebase';
 
@@ -199,7 +200,7 @@ export function subscribeTournamentTiers(
         orderIndex: Number(d.data().orderIndex ?? 0),
         name: String(d.data().name ?? ''),
         ruleText: String(d.data().ruleText ?? ''),
-        points: Number(d.data().points ?? 0),
+        points: Math.max(0, Number(d.data().points ?? 0)),
       }))
     );
   });
@@ -216,7 +217,7 @@ export async function getTournamentTiers(
     orderIndex: Number(tierDoc.data().orderIndex ?? 0),
     name: String(tierDoc.data().name ?? ''),
     ruleText: String(tierDoc.data().ruleText ?? ''),
-    points: Number(tierDoc.data().points ?? 0),
+    points: Math.max(0, Number(tierDoc.data().points ?? 0)),
   }));
 }
 
@@ -267,10 +268,11 @@ export function subscribeTournamentAttempts(
   return onSnapshot(q, (snap) => {
     onData(snap.docs.map((attemptDoc) => {
       const data = attemptDoc.data();
+      const createdAtDate = (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.();
       return {
         id: attemptDoc.id,
         tierId: String(data.tierId ?? ''),
-        date: String(data.date ?? ''),
+        date: createdAtDate ? getTournamentDateKey(createdAtDate) : String(data.date ?? ''),
         result: data.result as AttemptResult,
         rejected: typeof data.rejected === 'boolean' ? data.rejected : undefined,
         rejectReason: typeof data.rejectReason === 'string' ? data.rejectReason : null,
@@ -298,7 +300,7 @@ export async function recordTournamentAttempt(
   actorUid: string,
   attemptId = crypto.randomUUID()
 ): Promise<string> {
-  const date = new Date().toISOString().slice(0, 10);
+  const date = getTournamentDateKey();
   await setDoc(
     doc(
       db,

@@ -9,12 +9,14 @@ export function BottomSheet({
   title,
   children,
   centered = false,
+  actions,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
   centered?: boolean;
+  actions?: ReactNode;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -51,10 +53,10 @@ export function BottomSheet({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className={`relative z-10 max-h-[calc(100dvh-1.5rem)] w-full max-w-lg overflow-x-hidden overflow-y-auto border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl ${centered ? 'rounded-2xl' : 'safe-bottom rounded-t-2xl sm:rounded-2xl'}`}
+            className={`relative z-10 flex max-h-[calc(100dvh-1.5rem)] w-full max-w-lg flex-col overflow-hidden border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl ${centered ? 'rounded-2xl' : 'safe-bottom rounded-t-2xl sm:rounded-2xl'}`}
           >
-            {!centered ? <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[var(--border-strong)] sm:hidden" /> : null}
-            <div className="mb-4 flex items-center justify-between gap-3">
+            {!centered ? <div className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-[var(--border-strong)] sm:hidden" /> : null}
+            <div className="mb-4 flex shrink-0 items-center justify-between gap-3">
               <h2 className="text-lg font-semibold text-[var(--text)]">{title}</h2>
               <button
                 type="button"
@@ -65,7 +67,14 @@ export function BottomSheet({
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
-            {children}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              {children}
+            </div>
+            {actions ? (
+              <div className="-mx-5 mt-4 shrink-0 border-t border-[var(--border)] bg-[var(--surface)] px-5 pt-4">
+                {actions}
+              </div>
+            ) : null}
           </motion.div>
         </div>
       ) : null}

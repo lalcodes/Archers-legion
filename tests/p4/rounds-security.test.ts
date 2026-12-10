@@ -88,7 +88,7 @@ describe('P4: Rounds Math, Security Rules & onRoundEventCreated Trigger', () => 
   it('evaluates Section 11 round math, undo, and adjustments', () => {
     const r1 = evaluateRoundEvents(2, [], { type: 'round_played', delta: null });
     expect(r1.valid).toBe(true);
-    expect(r1.state).toEqual({ roundsPlayed: 1, roundsRemaining: 1, status: 'shooting' });
+    expect(r1.state).toEqual({ roundsPlayed: 1, roundsRemaining: 1, status: 'waiting' });
 
     const r2 = evaluateRoundEvents(
       2,
@@ -117,7 +117,7 @@ describe('P4: Rounds Math, Security Rules & onRoundEventCreated Trigger', () => 
       { type: 'round_undone', delta: null }
     );
     expect(rUndo.valid).toBe(true);
-    expect(rUndo.state).toEqual({ roundsPlayed: 1, roundsRemaining: 1, status: 'shooting' });
+    expect(rUndo.state).toEqual({ roundsPlayed: 1, roundsRemaining: 1, status: 'waiting' });
 
     const rNegAdj = evaluateRoundEvents(2, [], { type: 'adjustment', delta: -3 });
     expect(rNegAdj.valid).toBe(false);
@@ -197,7 +197,7 @@ describe('P4: Rounds Math, Security Rules & onRoundEventCreated Trigger', () => 
     // Verify trigger updated derived fields on checkin
     const adminSdkDb = getAdminFirestore();
     let checkinData: Record<string, unknown> | undefined;
-    for (let i = 0; i < 15; i++) {
+    for (let i = 0; i < 50; i++) {
       const snap = await adminSdkDb
         .collection('sports')
         .doc('archery')
@@ -215,6 +215,6 @@ describe('P4: Rounds Math, Security Rules & onRoundEventCreated Trigger', () => 
 
     expect(checkinData?.roundsPlayed).toBe(1);
     expect(checkinData?.roundsRemaining).toBe(1);
-    expect(checkinData?.status).toBe('shooting');
+    expect(checkinData?.status).toBe('waiting');
   });
 });

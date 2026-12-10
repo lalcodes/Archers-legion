@@ -3,9 +3,19 @@ import {
   AttemptResult,
   calculateTournamentAttemptCounts,
   evaluateTournamentAttempts,
+  getTournamentDateKey,
 } from '@archers-legion/shared';
 import { db, FieldValue, FUNCTIONS_REGION } from '../lib/firebase';
 import { writeAuditLog } from '../lib/audit';
+
+function getAttemptDateKey(createdAt: unknown, fallback: string): string {
+  const toDate = (createdAt as { toDate?: () => Date } | undefined)?.toDate;
+  if (typeof toDate !== 'function') return fallback;
+  const date = toDate.call(createdAt);
+  return date instanceof Date && Number.isFinite(date.getTime())
+    ? getTournamentDateKey(date)
+    : fallback;
+}
 
 export const onTournamentAttemptCreated = onDocumentCreated(
   {
@@ -45,7 +55,7 @@ export const onTournamentAttemptCreated = onDocumentCreated(
 
       const result = attData.result as AttemptResult;
       const actorUid = typeof attData.by === 'string' ? attData.by : 'unknown';
-      const dateKey = String(attData.date ?? '');
+      const dateKey = getAttemptDateKey(attData.createdAt, String(attData.date ?? ''));
 
       if (tSnap.data()?.status !== 'live') {
         tx.update(snap.ref, {
@@ -67,7 +77,7 @@ export const onTournamentAttemptCreated = onDocumentCreated(
         .filter((d) => d.id !== attemptId && d.data().rejected === false)
         .map((d) => ({
           tierId: String(d.data().tierId ?? ''),
-          date: String(d.data().date ?? ''),
+          date: getAttemptDateKey(d.data().createdAt, String(d.data().date ?? '')),
           result: d.data().result as AttemptResult,
         }));
 
@@ -94,6 +104,7 @@ export const onTournamentAttemptCreated = onDocumentCreated(
       }
 
       tx.update(snap.ref, {
+        date: dateKey,
         rejected: false,
         rejectReason: null,
         at: FieldValue.serverTimestamp(),

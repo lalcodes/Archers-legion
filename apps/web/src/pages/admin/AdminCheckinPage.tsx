@@ -27,8 +27,10 @@ import {
   TournamentState,
   TournamentTier,
   calculateTournamentScoreCents,
+  calculateTournamentPassedChallengeCount,
   evaluateTournamentAttempts,
   formatTournamentScore,
+  getTournamentDateKey,
   toSentenceCase,
 } from '@archers-legion/shared';
 import { useAuth } from '../../lib/auth';
@@ -108,14 +110,14 @@ export function AdminCheckinPage({
   const [tournamentAttempts, setTournamentAttempts] = useState<Record<string, TournamentAttemptRecord[]>>({});
   const [attemptsLoaded, setAttemptsLoaded] = useState<Record<string, boolean>>({});
   const [pendingAttempts, setPendingAttempts] = useState<Record<string, { id: string; name: string; result: string }>>({});
-  const [todayKey, setTodayKey] = useState(() => new Date().toISOString().slice(0, 10));
+  const [todayKey, setTodayKey] = useState(() => getTournamentDateKey());
   const [players, setPlayers] = useState<PlayerRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useTransientFeedback<{ kind: 'success' | 'info' | 'error'; text: string }>();
   const [viewportWidth, setViewportWidth] = useState(() => typeof window === 'undefined' ? 1024 : window.innerWidth);
 
   useEffect(() => {
-    const refreshToday = () => setTodayKey(new Date().toISOString().slice(0, 10));
+    const refreshToday = () => setTodayKey(getTournamentDateKey());
     const interval = window.setInterval(refreshToday, 60_000);
     window.addEventListener('focus', refreshToday);
     return () => {
@@ -390,6 +392,13 @@ export function AdminCheckinPage({
       formatTournamentScore(calculateTournamentScoreCents(tournamentAttempts[entry.id] ?? [], tTiers)),
     ])
   ), [tEntries, tournamentAttempts, tTiers]);
+
+  const tournamentPassedChallenges = useMemo(() => new Map(
+    tEntries.map((entry) => [
+      entry.id,
+      calculateTournamentPassedChallengeCount(tournamentAttempts[entry.id] ?? []),
+    ])
+  ), [tEntries, tournamentAttempts]);
 
   const tournamentStatesToday = useMemo(() => {
     const orderedTiers = tTiers.map(({ id, orderIndex }) => ({ id, orderIndex }));
@@ -705,6 +714,9 @@ export function AdminCheckinPage({
     <div className="space-y-4">
       {/* Modern Custom Event Selector */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 shadow-xs">
+        {activeEvents.length > 0 ? (
+          <p className="w-full text-center text-xs text-[var(--text-muted)]">Choose an event from the dropdown.</p>
+        ) : null}
         <div className="relative min-w-0 flex-1" ref={dropdownRef}>
           <button
             type="button"
@@ -802,7 +814,6 @@ export function AdminCheckinPage({
             </div>
           ) : null}
         </div>
-
       </div>
 
       <div className="flex min-w-0 items-center gap-2">
@@ -977,10 +988,12 @@ export function AdminCheckinPage({
                   const currentTierIdx = tTiers.findIndex(
                     (t) => t.id === entry.currentTierId
                   );
-                  const isFinished =
-                    statusToday === 'completed' ||
-                    statusToday === 'out_of_rounds_today' ||
-                    left === 0;
+                  const isCompleted = statusToday === 'completed';
+                  const roundsExhausted = !isCompleted && (statusToday === 'out_of_rounds_today' || left === 0);
+                  const isFinished = isCompleted || roundsExhausted;
+                  const challengeCount = attemptsLoaded[entry.id]
+                    ? tournamentPassedChallenges.get(entry.id) ?? 0
+                    : Math.min(tTiers.length, Math.max(0, currentTierIdx) + (isCompleted ? 1 : 0));
                   const disabled = statusToday !== 'active' || isFinished;
                   const attemptPending = Boolean(pendingAttempts[entry.id]);
 
@@ -992,15 +1005,19 @@ export function AdminCheckinPage({
                         </span>
                         <StatusChip
                           status={
-                            isFinished
+                            isCompleted
                               ? 'done'
+                              : roundsExhausted
+                                ? 'waiting'
                               : stagedToday
                                 ? 'shooting'
                                 : 'waiting'
                           }
                           label={
-                            isFinished
+                            isCompleted
                               ? 'Completed'
+                              : roundsExhausted
+                                ? 'Out of rounds today'
                               : stagedToday
                                 ? 'Shooting'
                                 : 'Waiting'
@@ -1014,7 +1031,7 @@ export function AdminCheckinPage({
                           <div className="text-[11px] text-[var(--text-2)]">Rounds</div>
                         </div>
                         <div className="min-w-0 px-0.5">
-                          <div className="text-sm font-bold text-[var(--text)]">{entry.passedCount ?? Math.max(0, currentTierIdx)}</div>
+                          <div className="text-sm font-bold text-[var(--text)]">{challengeCount}</div>
                           <div className="text-[11px] text-[var(--text-2)]">Challenges</div>
                         </div>
                         <div className="min-w-0 px-0.5">
@@ -1043,7 +1060,7 @@ export function AdminCheckinPage({
                           >
                           {tTiers.map((t, idx) => {
                             const isPassed =
-                              isFinished || (currentTierIdx >= 0 && idx < currentTierIdx);
+                              isCompleted || (currentTierIdx >= 0 && idx < currentTierIdx);
                             const isActive = !isFinished && idx === currentTierIdx;
                             return (
                               <div key={t.id} className="challenge-checkpoint snap-start gap-1">
@@ -1074,10 +1091,14 @@ export function AdminCheckinPage({
                         </div>
                       ) : null}
 
-                      {isFinished ? (
+                      {isCompleted ? (
                         <div className="flex items-center justify-center gap-1.5 text-center text-xs font-semibold text-[var(--status-done-fg)]">
                           <Trophy className="h-4 w-4 shrink-0" aria-hidden="true" />
                           <span>All challenges completed</span>
+                        </div>
+                      ) : roundsExhausted ? (
+                        <div className="rounded-xl border border-[var(--status-waiting-border)] bg-[var(--status-waiting-bg)] px-3 py-2 text-center text-xs font-semibold text-[var(--status-waiting-fg)]">
+                          Out of rounds today. The current challenge is not completed.
                         </div>
                       ) : currentTierIdx >= 0 ? (
                         <div className="rounded-xl border border-[var(--status-shooting-border)] bg-[var(--status-shooting-bg)] px-3 py-2 text-xs text-[var(--status-shooting-fg)]">
@@ -1229,11 +1250,12 @@ export function AdminCheckinPage({
         onClose={() => setRemoveTarget(null)}
         title="Remove Player?"
         actions={(
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setRemoveTarget(null)}>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button className="min-w-28 rounded-full px-4" variant="secondary" onClick={() => setRemoveTarget(null)}>
               No
             </Button>
             <Button
+              className="min-w-28 rounded-full px-4"
               variant="danger"
               onClick={async () => {
                 if (!removeTarget) return;
