@@ -1,0 +1,69 @@
+name: Deploy production Hosting
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to archerslegion.web.app
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+concurrency:
+  group: production-hosting
+  cancel-in-progress: false
+
+jobs:
+  hosting:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+
+    env:
+      VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+      VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+      VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+      VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
+      VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+      VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+      VITE_RECAPTCHA_SITE_KEY: ${{ vars.VITE_RECAPTCHA_SITE_KEY }}
+      VITE_USE_EMULATORS: ${{ vars.VITE_USE_EMULATORS }}
+
+    steps:
+      - name: Require passing CI for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml \
+            --branch main --event push --commit "$GITHUB_SHA" \
+            --limit 20 --json conclusion \
+            | jq -e 'any(.[]; .conclusion == "success")'
+
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build:web:production
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: archers-legion-prod
+          workload_identity_provider: projects/4002673060/locations/global/workloadIdentityPools/github-actions/providers/github
+          service_account: github-hosting-deploy@archers-legion-prod.iam.gserviceaccount.com
+
+      - name: Verify access to the production Hosting site
+        run: npx --no-install firebase hosting:sites:get archerslegion --project archers-legion-prod --non-interactive
+
+      - name: Publish production Hosting
+        if: inputs.publish
+        run: npx --no-install firebase deploy --only hosting:main --project archers-legion-prod --non-interactive
