@@ -168,7 +168,7 @@ export function AppShell({
       {/* Mobile bottom tab navigation */}
       <nav
         aria-label="Bottom navigation"
-        className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-sm lg:hidden"
+        className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] lg:hidden"
       >
         <div
           className="grid"

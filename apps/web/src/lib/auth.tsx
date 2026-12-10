@@ -20,6 +20,7 @@ import {
 import {
   doc,
   getDoc,
+  getDocFromServer,
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import {
@@ -37,6 +38,8 @@ interface AuthContextValue {
   profile: UserProfile | null;
   role: Role | null;
   loading: boolean;
+  membershipUnavailable: boolean;
+  retryMembership: () => void;
   error: string | null;
   signInAdmin: (email: string, password: string) => Promise<void>;
   sendAdminPasswordReset: (email: string) => Promise<void>;
@@ -61,18 +64,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [role, setRole] = useState<Role | null>(null);
   const [loading, setLoading] = useState(true);
+  const [membershipUnavailable, setMembershipUnavailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const currentUserRef = useRef<User | null>(null);
+  const membershipRequest = useRef(0);
 
   const loadMembership = useCallback(
     async (firebaseUser: User, sportId: SportId) => {
+      if (auth.currentUser?.uid !== firebaseUser.uid) return;
+      const request = ++membershipRequest.current;
+      setLoading(true);
+      setMembershipUnavailable(false);
       try {
-        const [userSnap, memberSnap] = await Promise.all([
-          getDoc(doc(db, 'users', firebaseUser.uid)),
-          getDoc(doc(db, 'sports', sportId, 'members', firebaseUser.uid)),
+        if (!navigator.onLine) {
+          setRole(null);
+          setMembershipUnavailable(true);
+          return;
+        }
+        const [memberSnap, userSnap] = await Promise.all([
+          getDocFromServer(doc(db, 'sports', sportId, 'members', firebaseUser.uid)),
+          getDoc(doc(db, 'users', firebaseUser.uid)).catch(() => null),
         ]);
+        if (request !== membershipRequest.current) return;
 
-        if (userSnap.exists()) {
+        if (userSnap?.exists()) {
           const parsedProfile = UserProfileSchema.safeParse(userSnap.data());
           setProfile(parsedProfile.success ? parsedProfile.data : null);
         } else {
@@ -90,14 +105,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setRole(null);
         }
       } catch {
-        setRole(null);
+        if (request === membershipRequest.current) {
+          setRole(null);
+          setMembershipUnavailable(true);
+        }
+      } finally {
+        if (request === membershipRequest.current) setLoading(false);
       }
     },
     []
   );
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+    const unsub = onAuthStateChanged(auth, (nextUser) => {
+      membershipRequest.current += 1;
       const previousUser = currentUserRef.current;
       currentUserRef.current = nextUser;
       setUser(nextUser);
@@ -105,18 +126,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!nextUser) {
         setProfile(null);
         setRole(null);
+        setMembershipUnavailable(false);
         setLoading(false);
         // Firebase auth state is shared across tabs. Reload each signed-out tab
         // so its memory-only Firestore cache and rendered private data are dropped.
         if (previousUser && typeof window !== 'undefined') window.location.replace('/');
         return;
       }
-      setLoading(true);
-      await loadMembership(nextUser, activeSportId);
-      setLoading(false);
+      void loadMembership(nextUser, activeSportId);
     });
-    return () => unsub();
+    return () => {
+      membershipRequest.current += 1;
+      unsub();
+    };
   }, [activeSportId, loadMembership]);
+
+  const retryMembership = useCallback(() => {
+    const currentUser = currentUserRef.current;
+    if (currentUser) void loadMembership(currentUser, activeSportId);
+  }, [activeSportId, loadMembership]);
+
+  useEffect(() => {
+    if (!membershipUnavailable) return;
+    window.addEventListener('online', retryMembership);
+    return () => window.removeEventListener('online', retryMembership);
+  }, [membershipUnavailable, retryMembership]);
 
   const signInAdmin = async (email: string, password: string) => {
     setError(null);
@@ -172,6 +206,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         profile,
         role,
         loading,
+        membershipUnavailable,
+        retryMembership,
         error,
         signInAdmin,
         sendAdminPasswordReset,

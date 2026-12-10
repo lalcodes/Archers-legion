@@ -42,7 +42,7 @@ const PlayerHistoryPage = lazy(() =>
 );
 
 export function App() {
-  const { user, role, loading, signOutAndClear } = useAuth();
+  const { user, role, loading, membershipUnavailable, retryMembership, signOutAndClear } = useAuth();
   const online = useOnlineStatus();
   const { canInstall, promptInstall } = usePwaInstall();
   const [adminTab, setAdminTab] = useState('floor');
@@ -75,13 +75,20 @@ export function App() {
       <div className="mx-auto max-w-md p-6">
         <StateView
           kind="error"
-          title="No active sport membership"
-          description="Your account does not have an active role for this sport."
+          title={membershipUnavailable ? (online ? 'Could not verify access' : 'You’re offline') : 'No active sport membership'}
+          description={membershipUnavailable
+            ? 'Connect to the internet to verify your access to this sport.'
+            : 'Your account does not have an active role for this sport.'}
           action={
-            <Button variant="secondary" onClick={signOutAndClear}>
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-              Sign out
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              {membershipUnavailable && online ? (
+                <Button onClick={retryMembership}>Retry</Button>
+              ) : null}
+              <Button variant="secondary" onClick={signOutAndClear}>
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                Sign out
+              </Button>
+            </div>
           }
         />
       </div>

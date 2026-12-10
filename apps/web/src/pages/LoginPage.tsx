@@ -1,11 +1,21 @@
 import { useState, type FormEvent } from 'react';
+import { FirebaseError } from 'firebase/app';
 import type { ConfirmationResult } from 'firebase/auth';
-import { Phone, ShieldCheck, KeyRound } from 'lucide-react';
+import { Eye, EyeOff, Phone, ShieldCheck, KeyRound } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { Card, CardContent, CardHeader } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { useTransientFeedback } from '../components/ui/useTransientFeedback';
 import { GlobalHeaderActions } from '../components/layout/GlobalHeaderActions';
+
+const connectionMessage = 'Unable to connect. Check your internet connection and try again.';
+
+function getLoginError(error: unknown, fallback: string): string {
+  if (!navigator.onLine || (error instanceof FirebaseError && (
+    error.code === 'auth/network-request-failed' || error.code === 'functions/unavailable'
+  ))) return connectionMessage;
+  return fallback;
+}
 
 export function LoginPage() {
   const {
@@ -27,20 +37,26 @@ export function LoginPage() {
   const [otpCode, setOtpCode] = useState('');
   const [confirmation, setConfirmation] = useState<ConfirmationResult | null>(null);
 
-  // Admin Email/Password state
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const PasswordIcon = showPassword ? EyeOff : Eye;
+
+  const canConnect = () => {
+    if (navigator.onLine) return true;
+    setNotice({ kind: 'error', text: connectionMessage });
+    return false;
+  };
 
   const handleSendOtp = async (e: FormEvent) => {
     e.preventDefault();
+    if (!canConnect()) return;
     setBusy(true);
     setNotice(null);
     try {
       const conf = await startPhoneOtp(`+91${localPhoneDigits}`, 'recaptcha-container');
       setConfirmation(conf);
       setNotice({ kind: 'message', text: 'Verification code sent. Enter the 6-digit OTP.' });
-    } catch {
-      setNotice({ kind: 'error', text: 'Could not send verification code. Check the phone number format (e.g. +919876543210).' });
+    } catch (error) {
+      setNotice({ kind: 'error', text: getLoginError(error, 'Could not send verification code. Check the phone number format (e.g. +919876543210).') });
     } finally {
       setBusy(false);
     }
@@ -48,43 +64,57 @@ export function LoginPage() {
 
   const handleConfirmOtp = async (e: FormEvent) => {
     e.preventDefault();
-    if (!confirmation) return;
+    if (!confirmation || !canConnect()) return;
     setBusy(true);
     setNotice(null);
     try {
       await confirmPhoneOtp(confirmation, otpCode, playerName);
-    } catch {
-      setNotice({ kind: 'error', text: 'Invalid or expired verification code.' });
+    } catch (error) {
+      setNotice({ kind: 'error', text: getLoginError(error, 'Invalid or expired verification code.') });
     } finally {
       setBusy(false);
     }
   };
 
-  const handleAdminSignIn = async (e: FormEvent) => {
+  const handleAdminSignIn = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setShowPassword(false);
+    if (!canConnect()) return;
+    const formData = new FormData(e.currentTarget);
+    const email = String(formData.get('email') ?? '');
+    const password = String(formData.get('password') ?? '');
     setBusy(true);
     setNotice(null);
     try {
       await signInAdmin(email, password);
-    } catch {
-      setNotice({ kind: 'error', text: 'Invalid email or password.' });
+    } catch (error) {
+      const invalidCredentials = error instanceof FirebaseError && [
+        'auth/invalid-credential', 'auth/invalid-email', 'auth/wrong-password', 'auth/user-not-found',
+      ].includes(error.code);
+      setNotice({
+        kind: 'error',
+        text: getLoginError(error, invalidCredentials ? 'Invalid email or password.' : 'Could not sign in. Try again.'),
+      });
     } finally {
       setBusy(false);
     }
   };
 
-  const handlePasswordReset = async () => {
+  const handlePasswordReset = async (form: HTMLFormElement | null) => {
+    const emailInput = form?.elements.namedItem('email');
+    const email = emailInput instanceof HTMLInputElement ? emailInput.value : '';
     if (!email.trim()) {
       setNotice({ kind: 'error', text: 'Enter your admin email first to reset the password.' });
       return;
     }
+    if (!canConnect()) return;
     setBusy(true);
     setNotice(null);
     try {
       await sendAdminPasswordReset(email);
       setNotice({ kind: 'message', text: 'If an admin account exists for that email, a reset link was sent.' });
-    } catch {
-      setNotice({ kind: 'error', text: 'Unable to send password reset email.' });
+    } catch (error) {
+      setNotice({ kind: 'error', text: getLoginError(error, 'Unable to send password reset email.') });
     } finally {
       setBusy(false);
     }
@@ -106,6 +136,7 @@ export function LoginPage() {
                 type="button"
                 onClick={() => {
                   setMode('player');
+                  setShowPassword(false);
                   setNotice(null);
                 }}
                 className={`flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors ${mode === 'player'
@@ -154,7 +185,7 @@ export function LoginPage() {
 
             {mode === 'player' ? (
               !confirmation ? (
-                <form onSubmit={handleSendOtp} className="space-y-4">
+                <form key="player-phone" onSubmit={handleSendOtp} className="space-y-4">
                   <div>
                     <label className="mb-1.5 block text-sm font-medium" htmlFor="player-phone">
                       Phone number (with country code)
@@ -193,7 +224,7 @@ export function LoginPage() {
                   </Button>
                 </form>
               ) : (
-                <form onSubmit={handleConfirmOtp} className="space-y-4">
+                <form key="player-otp" onSubmit={handleConfirmOtp} className="space-y-4">
                   <div>
                     <label className="mb-1.5 block text-sm font-medium" htmlFor="otp-code">
                       6-digit verification code
@@ -227,17 +258,17 @@ export function LoginPage() {
                 </form>
               )
             ) : (
-              <form onSubmit={handleAdminSignIn} className="space-y-4">
+              <form key="admin" onSubmit={handleAdminSignIn} className="space-y-4">
                 <div>
                   <label className="mb-1.5 block text-sm font-medium" htmlFor="admin-email">
                     Admin email
                   </label>
                   <input
                     id="admin-email"
+                    name="email"
                     type="email"
+                    autoComplete="username"
                     required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
                     placeholder=""
                     className="min-h-12 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-base focus:outline-2 focus:outline-[var(--sport-accent)]"
                   />
@@ -246,21 +277,32 @@ export function LoginPage() {
                   <label className="mb-1.5 block text-sm font-medium" htmlFor="admin-password">
                     Password
                   </label>
-                  <input
-                    id="admin-password"
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="min-h-12 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-base focus:outline-2 focus:outline-[var(--sport-accent)]"
-                  />
+                  <div className="relative">
+                    <input
+                      id="admin-password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      required
+                      className="min-h-12 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] pl-3.5 pr-12 text-base focus:outline-2 focus:outline-[var(--sport-accent)]"
+                    />
+                    <button
+                      type="button"
+                      aria-controls="admin-password"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      onClick={() => setShowPassword((visible) => !visible)}
+                      className="absolute inset-y-0 right-0 inline-flex min-w-12 items-center justify-center rounded-xl text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-[var(--sport-accent)]"
+                    >
+                      <PasswordIcon className="h-5 w-5" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
                 <Button type="submit" size="lg" className="w-full" disabled={busy}>
                   {busy ? 'Signing in...' : 'Sign in as Admin'}
                 </Button>
                 <button
                   type="button"
-                  onClick={handlePasswordReset}
+                  onClick={(e) => void handlePasswordReset(e.currentTarget.form)}
                   disabled={busy}
                   className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
                 >

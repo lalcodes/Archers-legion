@@ -96,7 +96,7 @@ export function AdminSettingsPage() {
               }}
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
-              Clear All Event Data
+              Clear Data
             </Button>
           </CardContent>
         </Card>
@@ -117,7 +117,7 @@ export function AdminSettingsPage() {
               }}
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
-              Clear Registered Players
+              Clear Data
             </Button>
           </CardContent>
         </Card>

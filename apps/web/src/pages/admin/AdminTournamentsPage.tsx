@@ -48,7 +48,6 @@ import { CenteredDialog } from '../../components/ui/CenteredDialog';
 import { CancelFormButton, ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Skeleton, StateView } from '../../components/ui/StateView';
 import { useTransientFeedback } from '../../components/ui/useTransientFeedback';
-import { toSentenceCase } from '@archers-legion/shared';
 import { generateTournamentReportPdf } from '../../lib/tournamentReportPdf';
 
 function sanitizePointsInput(value: string): string {
@@ -355,7 +354,7 @@ export function AdminTournamentsPage({
       setFormError('Enter a valid number of rounds per player (1–100).');
       return;
     }
-    const validTiers = customTiers.filter((t) => t.name.trim() && t.ruleText.trim()).map((tier) => ({ ...tier, points: Number.isFinite(Number(tier.points)) && Number(tier.points) > 0 ? Number(Number(tier.points).toFixed(2)) : 0, name: toSentenceCase(tier.name), ruleText: toSentenceCase(tier.ruleText) }));
+    const validTiers = customTiers.filter((t) => t.name.trim() && t.ruleText.trim()).map((tier) => ({ ...tier, points: Number.isFinite(Number(tier.points)) && Number(tier.points) > 0 ? Number(Number(tier.points).toFixed(2)) : 0 }));
     if (validTiers.length === 0) {
       setFormError('Add at least one complete challenge before saving.');
       return;
@@ -700,9 +699,9 @@ export function AdminTournamentsPage({
                               <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                               <div className="min-w-0">
                                 <div className="font-bold">
-                                  Current Challenge: {toSentenceCase(tier.name)}
+                                  Current Challenge: {tier.name}
                                 </div>
-                                <div className="opacity-90">Rule: {toSentenceCase(tier.ruleText)}</div>
+                                <div className="opacity-90">Rule: {tier.ruleText}</div>
                               </div>
                             </div>
                           ) : null}
@@ -777,7 +776,7 @@ export function AdminTournamentsPage({
                 Add {terminology.tierLabel}
               </Button>
             </div>
-            <div className="max-h-52 space-y-2 overflow-y-auto">
+            <div className="space-y-2">
               {customTiers.map((tier, idx) => (
                 <div
                   key={idx}

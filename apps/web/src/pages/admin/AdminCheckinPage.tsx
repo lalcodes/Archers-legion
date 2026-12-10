@@ -31,7 +31,6 @@ import {
   evaluateTournamentAttempts,
   formatTournamentScore,
   getTournamentDateKey,
-  toSentenceCase,
 } from '@archers-legion/shared';
 import { useAuth } from '../../lib/auth';
 import { functions } from '../../lib/firebase';
@@ -1124,8 +1123,8 @@ export function AdminCheckinPage({
                         </div>
                       ) : currentTierIdx >= 0 ? (
                         <div className="rounded-xl border border-[var(--status-shooting-border)] bg-[var(--status-shooting-bg)] px-3 py-2 text-xs text-[var(--status-shooting-fg)]">
-                          <div className="font-bold">{toSentenceCase(tTiers[currentTierIdx].name)}</div>
-                          <div className="opacity-90">Rule: {toSentenceCase(tTiers[currentTierIdx].ruleText)}</div>
+                          <div className="font-bold">{tTiers[currentTierIdx].name}</div>
+                          <div className="opacity-90">Rule: {tTiers[currentTierIdx].ruleText}</div>
                         </div>
                       ) : null}
 
