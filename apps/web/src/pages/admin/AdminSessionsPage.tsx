@@ -26,7 +26,7 @@ import { Skeleton, StateView } from '../../components/ui/StateView';
 function statusToChip(status: SessionStatus): { kind: StatusKind; label: string } {
   switch (status) {
     case 'open':
-      return { kind: 'shooting', label: 'Open' };
+      return { kind: 'shooting', label: 'Live' };
     case 'closed':
       return { kind: 'done', label: 'Closed' };
     case 'cancelled':
@@ -584,11 +584,12 @@ export function AdminSessionsPage({
         onClose={() => setCloseConfirmTarget(null)}
         title="Close Session?"
         actions={(
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setCloseConfirmTarget(null)}>
+          <div className="flex justify-center gap-2">
+            <Button className="rounded-full px-4" variant="secondary" onClick={() => setCloseConfirmTarget(null)}>
               No
             </Button>
             <Button
+              className="rounded-full px-4"
               variant="danger"
               onClick={async () => {
                 if (!closeConfirmTarget) return;

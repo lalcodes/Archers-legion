@@ -12,6 +12,13 @@
           "archerslegion"
         ]
       }
+    },
+    "archers-legion-staging": {
+      "hosting": {
+        "main": [
+          "archers-legion-staging"
+        ]
+      }
     }
   },
   "etags": {}

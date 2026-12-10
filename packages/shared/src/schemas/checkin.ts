@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { E164PhoneSchema, normalizePhone, UserNameSchema } from './auth';
+import { normalizePhone, UserNameSchema } from './auth';
 
 export const TicketRefSchema = z
   .string()
@@ -91,68 +91,4 @@ export function parseUntrustedQrPayload(raw: string): ParsedQrPayload {
   } catch {
     return { kind: 'invalid', reason: 'Unrecognized QR code.' };
   }
-}
-
-export interface ImportedTicketRow {
-  ticketRef: string;
-  name: string;
-  phone: string;
-  playerId: string;
-}
-
-/**
- * Parses a CSV of `ticketRef,name,phone` (with optional header row).
- * Limits to 500 rows per import to prevent abuse.
- */
-export function parseTicketCsv(csvText: string): {
-  rows: ImportedTicketRow[];
-  errors: string[];
-} {
-  const lines = csvText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-
-  if (lines.length > 501) {
-    return { rows: [], errors: ['CSV exceeds maximum of 500 rows per import.'] };
-  }
-
-  const rows: ImportedTicketRow[] = [];
-  const errors: string[] = [];
-
-  lines.forEach((line, idx) => {
-    const parts = line.split(',').map((p) => p.trim());
-    if (idx === 0 && parts[0]?.toLowerCase() === 'ticketref') {
-      return; // Skip header
-    }
-    if (parts.length < 3) {
-      errors.push(`Line ${idx + 1}: expected ticketRef,name,phone`);
-      return;
-    }
-    const [rawRef, rawName, rawPhone] = parts;
-    const refRes = TicketRefSchema.safeParse(rawRef);
-    const nameRes = UserNameSchema.safeParse(rawName);
-    if (!refRes.success) {
-      errors.push(`Line ${idx + 1}: invalid ticketRef`);
-      return;
-    }
-    if (!nameRes.success) {
-      errors.push(`Line ${idx + 1}: invalid name`);
-      return;
-    }
-    try {
-      const { playerId, e164 } = normalizePhone(rawPhone);
-      E164PhoneSchema.parse(e164);
-      rows.push({
-        ticketRef: refRes.data,
-        name: nameRes.data,
-        phone: e164,
-        playerId,
-      });
-    } catch {
-      errors.push(`Line ${idx + 1}: invalid phone number`);
-    }
-  });
-
-  return { rows, errors };
 }

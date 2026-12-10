@@ -1,6 +1,13 @@
 @import "tailwindcss";
 
 @theme {
+  --animate-live-blink: live-blink 1.2s ease-in-out infinite;
+
+  @keyframes live-blink {
+    50% {
+      opacity: 0.12;
+    }
+  }
   --font-sans: "Google Sans", "Inter Variable", system-ui, -apple-system, sans-serif;
   --font-aldrich: "Aldrich", system-ui, sans-serif;
   --font-silkscreen: "Silkscreen", system-ui, sans-serif;

@@ -8,7 +8,7 @@ import {
   useState,
   type FormEvent,
 } from 'react';
-import { Calendar, CheckCircle2, QrCode, Search, Trash2, Trophy, Upload, UserPlus } from 'lucide-react';
+import { Calendar, CheckCircle2, QrCode, Search, Trash2, Trophy, UserPlus } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
 import {
   CheckinRecord,
@@ -30,7 +30,6 @@ import {
   checkInPlayer,
   createOrGetWalkInPlayer,
   defaultTicketResolver,
-  importTicketsCsv,
   listPlayers,
   subscribeSessionCheckins,
 } from '../../repositories/checkinRepository';
@@ -71,10 +70,8 @@ export function AdminPlayersPage() {
   const [qrOpen, setQrOpen] = useState(false);
   const [eventPickerAction, setEventPickerAction] = useState<'qr' | 'walkin' | null>(null);
   const [walkInOpen, setWalkInOpen] = useState(false);
-  const [csvOpen, setCsvOpen] = useState(false);
   const [walkInName, setWalkInName] = useState('');
   const [walkInPhone, setWalkInPhone] = useState('+91');
-  const [csvText, setCsvText] = useState('');
 
   const [removeTarget, setRemoveTarget] = useState<{
     targetType: 'session_checkin' | 'tournament_entry' | 'registered_player';
@@ -290,30 +287,6 @@ export function AdminPlayersPage() {
     }
   };
 
-  const handleCsvSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!selectedEvent || selectedEvent.kind !== 'session') return;
-    setBusy(true);
-    try {
-      const { imported, errors } = await importTicketsCsv(
-        activeSportId,
-        selectedEvent.id,
-        csvText
-      );
-      await refreshPlayers();
-      setCsvOpen(false);
-      setCsvText('');
-      setFeedback({
-        kind: errors.length > 0 ? 'info' : 'success',
-        text: `Imported ${imported} ticket(s)${errors.length > 0 ? ` (${errors.length} skipped)` : ''}.`,
-      });
-    } catch {
-      setFeedback({ kind: 'error', text: 'Failed to import CSV.' });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   if (loading) return <Skeleton className="h-44 w-full" />;
 
   return (
@@ -342,12 +315,6 @@ export function AdminPlayersPage() {
             <UserPlus className="h-4 w-4" aria-hidden="true" />
             Check-in
           </Button>
-          {selectedEvent?.kind === 'session' ? (
-            <Button variant="ghost" onClick={() => setCsvOpen(true)}>
-              <Upload className="h-4 w-4" aria-hidden="true" />
-              CSV
-            </Button>
-          ) : null}
         </div>
       </div>
 
@@ -513,7 +480,7 @@ export function AdminPlayersPage() {
         <StateView
           kind="empty"
           title="No registered players"
-          description="Players appear here when added via Check-in, QR Scan, CSV import, or self-registration."
+          description="Players appear here when added via Check-in, QR Scan, or self-registration."
         />
       ) : (
         <Card>
@@ -632,33 +599,6 @@ export function AdminPlayersPage() {
           </div>
         </form>
       </CenteredDialog>
-
-      {/* CSV Ticket Import Sheet */}
-      <BottomSheet
-        open={csvOpen}
-        onClose={() => setCsvOpen(false)}
-        title="Import Tickets (CSV)"
-      >
-        <form onSubmit={handleCsvSubmit} className="space-y-4">
-          <p className="text-xs text-[var(--text-muted)]">
-            Paste CSV text for tickets for the selected session. Each valid row creates a ticket and adds the player to your roster if they are not already there. Use one row per ticket, with columns <code>ticketRef,name,phone</code> (up to 500 rows). This field accepts pasted text, not a file upload.
-          </p>
-          <textarea
-            rows={5}
-            required
-            value={csvText}
-            onChange={(e) => setCsvText(e.target.value)}
-            placeholder={'MMP-101,Asha Rao,+919876543210\nMMP-102,Vikram Patel,+919876543211'}
-            className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] p-3 font-mono text-xs"
-          />
-          <div className="flex justify-end gap-2">
-            <CancelFormButton onDiscard={() => setCsvOpen(false)} />
-            <Button type="submit" disabled={busy}>
-              Import Tickets
-            </Button>
-          </div>
-        </form>
-      </BottomSheet>
 
       {/* Remove Confirmation Dialog */}
       <CenteredDialog
