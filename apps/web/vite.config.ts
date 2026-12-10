@@ -16,7 +16,8 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
+      injectRegister: false,
       includeAssets: ['icons/icon.svg', 'icons/maskable-icon.svg'],
       manifest: {
         name: 'Archers Legion',
@@ -42,6 +43,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        importScripts: ['update-gate.js'],
         // Cache app shell & static assets only; never cache authenticated API responses
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: 'index.html',

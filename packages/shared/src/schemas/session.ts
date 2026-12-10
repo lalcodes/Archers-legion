@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { E164PhoneSchema, UserNameSchema } from './auth';
+import { E164PhoneSchema, TitleCaseNameSchema, UserNameSchema } from './auth';
 
 export const SessionStatusSchema = z.enum([
   'scheduled',
@@ -28,7 +28,7 @@ export const TimeStringSchema = z
 
 export const CreateSessionInputSchema = z
   .object({
-    name: UserNameSchema,
+    name: TitleCaseNameSchema,
     date: DateStringSchema,
     startTime: TimeStringSchema,
     endTime: TimeStringSchema,
@@ -44,7 +44,7 @@ export type CreateSessionInput = z.infer<typeof CreateSessionInputSchema>;
 
 export const UpdateSessionInputSchema = z
   .object({
-    name: UserNameSchema.optional(),
+    name: TitleCaseNameSchema.optional(),
     date: DateStringSchema.optional(),
     startTime: TimeStringSchema.optional(),
     endTime: TimeStringSchema.optional(),

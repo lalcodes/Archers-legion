@@ -28,7 +28,8 @@ import {
   TournamentRecord,
   TournamentStatus,
   TournamentTier,
-  TournamentPointsSchema,
+  TitleCaseNameSchema,
+  TournamentTierInputSchema,
   getTournamentDateKey,
 } from '@archers-legion/shared';
 import { db, functions } from '../lib/firebase';
@@ -118,11 +119,13 @@ export async function updateTournament(
     tiers?: Array<{ id?: string; name: string; ruleText: string; points: number }>;
   }
 ): Promise<void> {
-  const { tiers, ...fields } = updates;
+  const { tiers, name, ...fields } = updates;
+  const normalizedName = TitleCaseNameSchema.parse(name);
   const tournamentRef = doc(db, sportScopedPath(sportId, 'tournaments', tournamentId));
   const tiersCollection = collection(db, sportScopedPath(sportId, 'tournaments', tournamentId, 'tiers'));
   const tierRefs = (tiers ?? []).map((tier) => ({
-    tier,
+    id: tier.id,
+    tier: TournamentTierInputSchema.parse(tier),
     ref: tier.id
       ? doc(db, sportScopedPath(sportId, 'tournaments', tournamentId, 'tiers', tier.id))
       : doc(tiersCollection),
@@ -143,7 +146,7 @@ export async function updateTournament(
       : expectedUpdatedAt === currentUpdatedAt;
     if (!unchanged) throw new Error('Tournament changed while you were editing. Reload and try again.');
 
-    transaction.update(tournamentRef, { ...fields, updatedAt: serverTimestamp() });
+    transaction.update(tournamentRef, { ...fields, name: normalizedName, updatedAt: serverTimestamp() });
 
     if (!existingTiers) return;
 
@@ -152,15 +155,15 @@ export async function updateTournament(
       if (!retainedTierIds.has(existingTier.id)) transaction.delete(existingTier.ref);
     });
 
-    tierRefs.forEach(({ tier, ref }, orderIndex) => {
+    tierRefs.forEach(({ id, tier, ref }, orderIndex) => {
       transaction.set(
         ref,
         {
           orderIndex,
           name: tier.name,
           ruleText: tier.ruleText,
-          points: TournamentPointsSchema.parse(tier.points),
-          ...(tier.id ? {} : { createdAt: serverTimestamp() }),
+          points: tier.points,
+          ...(id ? {} : { createdAt: serverTimestamp() }),
           updatedAt: serverTimestamp(),
         },
         { merge: true }

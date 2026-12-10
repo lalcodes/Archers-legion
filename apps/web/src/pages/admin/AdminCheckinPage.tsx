@@ -1,3 +1,4 @@
+import { withUpdateProtection } from '../../lib/updateProtection';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import {
   Calendar,
@@ -31,7 +32,6 @@ import {
   evaluateTournamentAttempts,
   formatTournamentScore,
   getTournamentDateKey,
-  toSentenceCase,
 } from '@archers-legion/shared';
 import { useAuth } from '../../lib/auth';
 import { functions } from '../../lib/firebase';
@@ -109,7 +109,7 @@ export function AdminCheckinPage({
   const [tEntries, setTEntries] = useState<TournamentEntryRecord[]>([]);
   const [tournamentAttempts, setTournamentAttempts] = useState<Record<string, TournamentAttemptRecord[]>>({});
   const [attemptsLoaded, setAttemptsLoaded] = useState<Record<string, boolean>>({});
-  const [pendingAttempts, setPendingAttempts] = useState<Record<string, { id: string; name: string; result: string }>>({});
+  const [pendingAttempts, setPendingAttempts] = useState<Record<string, { id: string; name: string; result: string; tournamentId: string }>>({});
   const [todayKey, setTodayKey] = useState(() => getTournamentDateKey());
   const [players, setPlayers] = useState<PlayerRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -576,7 +576,7 @@ export function AdminCheckinPage({
     ? Math.max(12, Math.min(16, Math.floor(((viewportWidth - 180) * 0.9) / (feedback.text.length * 0.55 || 1))))
     : 14;
 
-  const handleEnroll = async () => {
+  const handleEnroll = withUpdateProtection(async () => {
     if (!selectedEvent || !user || selectedPlayers.length === 0) return;
     setBusy(true);
     try {
@@ -591,9 +591,9 @@ export function AdminCheckinPage({
     } catch (err) {
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not enroll players.' });
     } finally { setBusy(false); }
-  };
+  });
 
-  const handleMarkRound = async (c: CheckinRecord, name: string) => {
+  const handleMarkRound = withUpdateProtection(async (c: CheckinRecord, name: string) => {
     if (!selectedEvent || selectedEvent.kind !== 'session' || !user) return;
     if (c.status !== 'shooting') {
       setFeedback({ kind: 'info', text: `Stage ${name} first before marking a round.` });
@@ -607,9 +607,9 @@ export function AdminCheckinPage({
       cancelQueueAnimation();
       setFeedback({ kind: 'error', text: 'Could not mark round.' });
     }
-  };
+  });
 
-  const handleToggleStage = async (c: CheckinRecord, name: string) => {
+  const handleToggleStage = withUpdateProtection(async (c: CheckinRecord, name: string) => {
     if (!selectedEvent || selectedEvent.kind !== 'session' || !user || c.roundsRemaining <= 0)
       return;
     const nextStaged = c.status !== 'shooting';
@@ -625,9 +625,9 @@ export function AdminCheckinPage({
       cancelQueueAnimation();
       setFeedback({ kind: 'error', text: 'Could not update stage status.' });
     }
-  };
+  });
 
-  const handleAdjustSubmit = async (e: FormEvent) => {
+  const handleAdjustSubmit = withUpdateProtection(async (e: FormEvent) => {
     e.preventDefault();
     if (!selectedEvent || selectedEvent.kind !== 'session' || !user || !adjustTarget) return;
     setBusy(true);
@@ -651,9 +651,9 @@ export function AdminCheckinPage({
     } finally {
       setBusy(false);
     }
-  };
+  });
 
-  const handleTournamentAttempt = async (
+  const handleTournamentAttempt = withUpdateProtection(async (
     entry: TournamentEntryRecord,
     result: 'pass' | 'fail' | 'attempt_undo' | 'stage' | 'unstage'
   ) => {
@@ -663,7 +663,8 @@ export function AdminCheckinPage({
     triggerHaptic(18);
     const attemptId = crypto.randomUUID();
     const playerName = playerMap.get(entry.id)?.name ?? entry.id;
-    setPendingAttempts((previous) => ({ ...previous, [entry.id]: { id: attemptId, name: playerName, result } }));
+    const tournamentId = selectedEvent.id;
+    setPendingAttempts((previous) => ({ ...previous, [entry.id]: { id: attemptId, name: playerName, result, tournamentId } }));
     setFeedback({ kind: 'info', text: `Waiting for ${playerName}'s attempt to be confirmed…` });
     try {
       await recordTournamentAttempt(activeSportId, selectedEvent.id, entry.id, entry.currentTierId, result, user.uid, attemptId);
@@ -677,9 +678,9 @@ export function AdminCheckinPage({
       });
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not update tournament progress.' });
     }
-  };
+  });
 
-  const confirmUndo = async () => {
+  const confirmUndo = withUpdateProtection(async () => {
     if (!undoTarget || !selectedEvent || !user) return;
     const target = undoTarget;
     try {
@@ -694,7 +695,7 @@ export function AdminCheckinPage({
     } catch (err) {
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not undo the last action.' });
     }
-  };
+  });
 
   if (loading) {
     return <Skeleton className="h-44 w-full" />;
@@ -726,7 +727,11 @@ export function AdminCheckinPage({
   }
 
   return (
-    <div className="space-y-4">
+    <div
+      className="space-y-4"
+      data-pending-update-work={selectedEvent.kind === 'tournament' &&
+        tEntries.some((entry) => pendingAttempts[entry.id]?.tournamentId === selectedEvent.id) ? '' : undefined}
+    >
       {heading}
       {/* Modern Custom Event Selector */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 shadow-xs">
@@ -1124,8 +1129,8 @@ export function AdminCheckinPage({
                         </div>
                       ) : currentTierIdx >= 0 ? (
                         <div className="rounded-xl border border-[var(--status-shooting-border)] bg-[var(--status-shooting-bg)] px-3 py-2 text-xs text-[var(--status-shooting-fg)]">
-                          <div className="font-bold">{toSentenceCase(tTiers[currentTierIdx].name)}</div>
-                          <div className="opacity-90">Rule: {toSentenceCase(tTiers[currentTierIdx].ruleText)}</div>
+                          <div className="font-bold">{tTiers[currentTierIdx].name}</div>
+                          <div className="opacity-90">Rule: {tTiers[currentTierIdx].ruleText}</div>
                         </div>
                       ) : null}
 
@@ -1279,7 +1284,7 @@ export function AdminCheckinPage({
             <Button
               className="min-w-28 rounded-full px-4"
               variant="danger"
-              onClick={async () => {
+              onClick={withUpdateProtection(async () => {
                 if (!removeTarget) return;
                 const fn = httpsCallable(functions, 'adminRemoveFromEvent');
                 await fn({
@@ -1289,7 +1294,7 @@ export function AdminCheckinPage({
                   playerId: removeTarget.playerId,
                 });
                 setRemoveTarget(null);
-              }}
+              })}
             >
               Remove
             </Button>

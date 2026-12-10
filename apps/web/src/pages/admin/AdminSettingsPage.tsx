@@ -1,3 +1,4 @@
+import { withUpdateProtection } from '../../lib/updateProtection';
 import { useState, type FormEvent } from 'react';
 import { LogOut, ShieldAlert, Trash2 } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
@@ -21,7 +22,7 @@ export function AdminSettingsPage() {
 
   const requiredPhrase = clearScope === 'events' ? 'CLEAR EVENTS' : 'CLEAR PLAYERS';
 
-  const handleConfirmClear = async (e: FormEvent) => {
+  const handleConfirmClear = withUpdateProtection(async (e: FormEvent) => {
     e.preventDefault();
     if (!clearScope || confirmText.trim() !== requiredPhrase) return;
     setBusy(true);
@@ -40,7 +41,7 @@ export function AdminSettingsPage() {
     } finally {
       setBusy(false);
     }
-  };
+  });
 
   return (
     <div className="space-y-4">
@@ -96,7 +97,7 @@ export function AdminSettingsPage() {
               }}
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
-              Clear All Event Data
+              Clear Data
             </Button>
           </CardContent>
         </Card>
@@ -117,7 +118,7 @@ export function AdminSettingsPage() {
               }}
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
-              Clear Registered Players
+              Clear Data
             </Button>
           </CardContent>
         </Card>

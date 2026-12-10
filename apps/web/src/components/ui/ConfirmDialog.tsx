@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Button } from './Button';
 import { CenteredDialog } from './CenteredDialog';
+import { withUpdateProtection } from '../../lib/updateProtection';
 
 export function ConfirmDialog({
   open,
@@ -33,7 +34,7 @@ export function ConfirmDialog({
     onClose();
   };
 
-  const confirm = async () => {
+  const confirm = withUpdateProtection(async () => {
     if (submitted.current || busy) return;
     submitted.current = true;
     setBusy(true);
@@ -47,7 +48,7 @@ export function ConfirmDialog({
       submitted.current = false;
       setBusy(false);
     }
-  };
+  });
 
   return (
     <CenteredDialog

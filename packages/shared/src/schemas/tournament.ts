@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { SportIdSchema } from './auth';
+import { SportIdSchema, TitleCaseNameSchema } from './auth';
 import { DateStringSchema } from './session';
+import { toTitleCase } from '../text';
 
 export const TournamentStatusSchema = z.enum([
   'scheduled',
@@ -33,19 +34,19 @@ export const TournamentPointsSchema = z
   .nonnegative('Challenge points cannot be negative.')
   .refine((value) => Number(value.toFixed(2)) === value, 'Points must have at most two decimal places.');
 
+export const TournamentTierInputSchema = z.object({
+  name: z.string().transform(toTitleCase).pipe(z.string().min(1).max(60)),
+  ruleText: z.string().transform(toTitleCase).pipe(z.string().min(1).max(240)),
+  points: TournamentPointsSchema.default(0),
+});
+
 export const CreateTournamentInputSchema = z
   .object({
-    name: z.string().trim().min(1).max(80),
+    name: TitleCaseNameSchema,
     date: DateStringSchema,
     totalRoundsPerDay: z.number().int().min(1).max(100),
     tiers: z
-      .array(
-        z.object({
-          name: z.string().trim().min(1).max(60),
-          ruleText: z.string().trim().min(1).max(240),
-          points: TournamentPointsSchema.default(0),
-        })
-      )
+      .array(TournamentTierInputSchema)
       .min(1)
       .max(20),
   })

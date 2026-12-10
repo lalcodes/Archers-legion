@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { normalizePhone, UserNameSchema } from './auth';
+import { normalizePhone, TitleCaseNameSchema } from './auth';
 
 export const TicketRefSchema = z
   .string()
@@ -13,7 +13,7 @@ export const QrPayloadSchema = z
   .max(512, 'QR payload exceeds maximum length');
 
 export const WalkInPlayerInputSchema = z.object({
-  name: UserNameSchema,
+  name: TitleCaseNameSchema,
   phone: z.string().trim().min(8).max(20),
 });
 export type WalkInPlayerInput = z.infer<typeof WalkInPlayerInputSchema>;

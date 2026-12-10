@@ -2,6 +2,18 @@
 
 @theme {
   --animate-live-blink: live-blink 1.2s ease-in-out infinite;
+  --animate-update-banner: update-banner-in 180ms ease-out both;
+
+  @keyframes update-banner-in {
+    from {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
 
   @keyframes live-blink {
     50% {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { toTitleCase } from '../text';
 
 /**
  * Valid sport identifier: lowercase alphanumeric with hyphens/underscores.
@@ -57,6 +58,8 @@ export const UserProfileSchema = z.object({
 });
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 
+export const TitleCaseNameSchema = z.string().transform(toTitleCase).pipe(UserNameSchema);
+
 export const UpdateUserNameSchema = z.object({
   name: UserNameSchema,
 });
@@ -70,7 +73,7 @@ export type MemberDoc = z.infer<typeof MemberDocSchema>;
 
 export const EnsurePlayerProfileInputSchema = z.object({
   sportId: SportIdSchema,
-  name: UserNameSchema.optional(),
+  name: TitleCaseNameSchema.optional(),
 });
 export type EnsurePlayerProfileInput = z.infer<typeof EnsurePlayerProfileInputSchema>;
 

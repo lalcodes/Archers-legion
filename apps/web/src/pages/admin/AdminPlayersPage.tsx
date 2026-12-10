@@ -1,3 +1,4 @@
+import { withUpdateProtection } from '../../lib/updateProtection';
 import { CancelFormButton } from '../../components/ui/ConfirmDialog';
 import {
   lazy,
@@ -241,7 +242,7 @@ export function AdminPlayersPage() {
   );
 
   const handleQrDecoded = useCallback(
-    async (rawPayload: string) => {
+    withUpdateProtection(async (rawPayload: string) => {
       if (!selectedEvent) return;
       const res = await defaultTicketResolver.resolve(rawPayload, {
         sportId: activeSportId,
@@ -259,11 +260,11 @@ export function AdminPlayersPage() {
       );
       setQrOpen(false);
       void refreshPlayers();
-    },
+    }),
     [activeSportId, admitToSelectedEvent, refreshPlayers, selectedEvent]
   );
 
-  const handleWalkInSubmit = async (e: FormEvent) => {
+  const handleWalkInSubmit = withUpdateProtection(async (e: FormEvent) => {
     e.preventDefault();
     if (!canAdmit) return;
     setBusy(true);
@@ -285,7 +286,7 @@ export function AdminPlayersPage() {
     } finally {
       setBusy(false);
     }
-  };
+  });
 
   if (loading) return <Skeleton className="h-44 w-full" />;
 
@@ -630,7 +631,7 @@ export function AdminPlayersPage() {
               className="min-w-28 rounded-full px-4"
               variant="danger"
               disabled={removeBusy}
-              onClick={async () => {
+              onClick={withUpdateProtection(async () => {
                 if (!removeTarget || removeBusy) return;
                 const target = removeTarget;
                 setRemoveBusy(true);
@@ -668,7 +669,7 @@ export function AdminPlayersPage() {
                 } finally {
                   setRemoveBusy(false);
                 }
-              }}
+              })}
             >
               {removeBusy ? 'Removing…' : 'Remove'}
             </Button>
