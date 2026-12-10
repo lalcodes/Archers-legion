@@ -11,7 +11,6 @@ import { initializeApp as initializeAdminApp, getApps, deleteApp } from 'firebas
 import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import {
-  parseTicketCsv,
   parseUntrustedQrPayload,
   WalkInPlayerInputSchema,
 } from '@archers-legion/shared';
@@ -99,12 +98,7 @@ describe('P3: Check-in Threat Model, QR Validation & Emulator Trigger Tests', ()
     });
   });
 
-  it('enforces CSV row limits and validates walk-in inputs', () => {
-    const tooMany = Array.from({ length: 502 }, (_, i) => `T-${i},User,${919800000000 + i}`).join('\n');
-    const res = parseTicketCsv(tooMany);
-    expect(res.rows).toHaveLength(0);
-    expect(res.errors[0]).toContain('500');
-
+  it('validates walk-in inputs', () => {
     expect(WalkInPlayerInputSchema.safeParse({ name: '', phone: '+919876543210' }).success).toBe(false);
     expect(WalkInPlayerInputSchema.safeParse({ name: 'A'.repeat(81), phone: '+919876543210' }).success).toBe(false);
   });

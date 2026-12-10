@@ -8,7 +8,6 @@ import {
   query,
   runTransaction,
   serverTimestamp,
-  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
@@ -16,7 +15,6 @@ import {
   CheckinCreateInputSchema,
   CheckinRecord,
   normalizePhone,
-  parseTicketCsv,
   parseUntrustedQrPayload,
   PlayerRecord,
   SportId,
@@ -236,43 +234,4 @@ export async function checkInPlayer(
 
     return { status: 'checked_in' as const, playerId: validated.playerId };
   });
-}
-
-export async function importTicketsCsv(
-  sportId: SportId,
-  sessionId: string,
-  csvText: string
-): Promise<{ imported: number; errors: string[] }> {
-  const { rows, errors } = parseTicketCsv(csvText);
-  if (rows.length === 0) {
-    return { imported: 0, errors };
-  }
-
-  const batch = writeBatch(db);
-  for (const row of rows) {
-    const ticketRef = doc(db, sportScopedPath(sportId, 'tickets', row.ticketRef));
-    batch.set(ticketRef, {
-      sessionId,
-      playerId: row.playerId,
-      name: row.name,
-      phone: row.phone,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    const playerRef = doc(db, sportScopedPath(sportId, 'players', row.playerId));
-    const existingPlayer = await getDoc(playerRef);
-    if (!existingPlayer.exists()) {
-      batch.set(playerRef, {
-        name: row.name,
-        phone: row.phone,
-        uid: null,
-        source: 'ticket',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  }
-  await batch.commit();
-  return { imported: rows.length, errors };
 }

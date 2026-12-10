@@ -12,6 +12,7 @@
     "dev": "npm run dev --workspace=apps/web",
     "build:functions:deploy": "npm run build --workspace=packages/shared && npm run build --workspace=functions && node scripts/prepare-functions-deploy.mjs",
     "build:web:production": "node --env-file-if-exists=.env.production.local scripts/verify-production-env.mjs && npm run build --workspace=apps/web",
+    "build:web:staging": "node --env-file=.env.staging.local scripts/verify-staging-env.mjs && npm run build --workspace=packages/shared && npm run build --workspace=apps/web -- --mode staging",
     "build": "npm run build:functions:deploy && npm run build --workspace=apps/web",
     "emulators": "npm run build:functions:deploy && firebase emulators:start --import=./emulator-data --export-on-exit",
     "emulators:exec": "firebase emulators:exec",

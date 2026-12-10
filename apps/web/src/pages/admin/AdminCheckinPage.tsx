@@ -700,18 +700,34 @@ export function AdminCheckinPage({
     return <Skeleton className="h-44 w-full" />;
   }
 
+  const heading = (
+    <div className="flex items-center justify-between gap-2">
+      <h1 className="text-xl font-bold tracking-tight">Live Events</h1>
+      {activeEvents.length > 0 ? (
+        <span className="inline-flex items-center gap-2 text-sm font-semibold tabular-nums text-[var(--text-muted)]">
+          <span aria-hidden="true" className="size-3 shrink-0 rounded-full bg-green-500 motion-safe:animate-live-blink" />
+          {activeEvents.length} active
+        </span>
+      ) : null}
+    </div>
+  );
+
   if (!selectedEvent) {
     return (
-      <StateView
-        kind="empty"
-        title="No active events"
-        description="Open a session or start a tournament to manage the live floor."
-      />
+      <div className="space-y-4">
+        {heading}
+        <StateView
+          kind="empty"
+          title="No active events"
+          description="Open a session or start a tournament to manage the live floor."
+        />
+      </div>
     );
   }
 
   return (
     <div className="space-y-4">
+      {heading}
       {/* Modern Custom Event Selector */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 shadow-xs">
         {activeEvents.length > 0 ? (
@@ -841,7 +857,10 @@ export function AdminCheckinPage({
       {selectedEvent.kind === 'session' ? (
         <Card>
           <CardHeader className="flex-wrap gap-2">
-            <h2 className="min-w-0 truncate text-base font-bold">{selectedEvent.label}: Live Floor ({checkins.length})</h2>
+            <h2 className="flex min-w-0 items-center gap-2 text-base font-bold">
+              <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-green-500 motion-safe:animate-live-blink" />
+              <span className="truncate">{selectedEvent.label}: Live Floor ({checkins.length})</span>
+            </h2>
             <div className="flex max-w-full flex-nowrap gap-0.5 overflow-x-auto [&::-webkit-scrollbar]:hidden [scrollbar-width:none]">
               {(['all', 'waiting', 'shooting', 'done'] as const).map((f) => (
                 <button
@@ -966,7 +985,10 @@ export function AdminCheckinPage({
         /* TOURNAMENT FLOOR */
         <Card>
           <CardHeader className="flex-col items-stretch gap-1.5">
-            <h2 className="min-w-0 truncate text-base font-bold">{selectedEvent.label}: Live Floor ({tEntries.length})</h2>
+            <h2 className="flex min-w-0 items-center gap-2 text-base font-bold">
+              <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-green-500 motion-safe:animate-live-blink" />
+              <span className="truncate">{selectedEvent.label}: Live Floor ({tEntries.length})</span>
+            </h2>
             <div className="flex max-w-full flex-nowrap gap-0.5 overflow-x-auto [&::-webkit-scrollbar]:hidden [scrollbar-width:none]">
               {(['all', 'waiting', 'shooting', 'done'] as const).map((f) => <button key={f} type="button" onClick={() => setFloorFilter(f)} className="min-h-11 shrink-0 px-1.5 text-[11px] font-semibold"><span className={`inline-flex h-7 items-center rounded-full px-2 ${floorFilter === f ? 'bg-[var(--primary)] text-white' : 'bg-[var(--surface-2)] text-[var(--text-2)]'}`}>{f === 'done' ? 'Completed' : f[0].toUpperCase() + f.slice(1)} ({tournamentFilterCounts[f]})</span></button>)}
             </div>
