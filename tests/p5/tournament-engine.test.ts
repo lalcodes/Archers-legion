@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculateTournamentAttemptCounts,
+  calculateTournamentPassedChallengeCount,
   calculateTournamentScoreCents,
   CreateTournamentInputSchema,
   evaluateTournamentAttempts,
@@ -148,11 +149,11 @@ describe('P5: Tournament Engine Table-Driven State Transitions', () => {
 describe('Tournament attempt-based score calculation', () => {
   const scoreTiers = [
     { id: 'first', points: 5 },
-    { id: 'last', points: -0.25 },
-    { id: 'third', points: 2.5 },
+    { id: 'last', points: 2.5 },
+    { id: 'third', points: 3.5 },
   ];
 
-  it('counts every accepted pass, ignores fails, and reverses only the latest attempt', () => {
+  it('scores each passed challenge once, ignores fails, and reverses only the latest attempt', () => {
     const attempts = [
       { tierId: 'first', result: 'pass' as const, rejected: false },
       { tierId: 'last', result: 'pass' as const, rejected: false },
@@ -162,9 +163,10 @@ describe('Tournament attempt-based score calculation', () => {
       { tierId: 'third', result: 'pass' as const, rejected: true },
     ];
     const score = calculateTournamentScoreCents(attempts, scoreTiers);
-    expect(score).toBe(450n);
-    expect(formatTournamentScore(score)).toBe('4.5');
+    expect(score).toBe(750n);
+    expect(formatTournamentScore(score)).toBe('7.5');
     expect(calculateTournamentAttemptCounts(attempts)).toEqual({ passedCount: 3, failedCount: 0 });
+    expect(calculateTournamentPassedChallengeCount(attempts)).toBe(2);
   });
 
   it('formats zero and exact decimal totals without floating point artifacts', () => {
@@ -172,7 +174,7 @@ describe('Tournament attempt-based score calculation', () => {
     expect(formatTournamentScore(calculateTournamentScoreCents([
       { tierId: 'first', result: 'pass', rejected: false },
       { tierId: 'last', result: 'pass', rejected: false },
-    ], scoreTiers))).toBe('4.75');
+    ], scoreTiers))).toBe('7.5');
   });
 
   it('defaults missing challenge points to zero and rejects more than two decimals', () => {

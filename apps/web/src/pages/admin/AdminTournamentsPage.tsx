@@ -23,7 +23,11 @@ import {
   TournamentRecord,
   TournamentStatus,
   TournamentTier,
+  TournamentState,
   calculateTournamentAttemptCounts,
+  calculateTournamentPassedChallengeCount,
+  evaluateTournamentAttempts,
+  getTournamentDateKey,
 } from '@archers-legion/shared';
 import { useSportProfile } from '../../modules/SportProfileContext';
 import {
@@ -48,7 +52,7 @@ import { toSentenceCase } from '@archers-legion/shared';
 import { generateTournamentReportPdf } from '../../lib/tournamentReportPdf';
 
 function sanitizePointsInput(value: string): string {
-  const negative = value.startsWith('-');
+  if (value.includes('-')) return '0';
   const sanitized = value.replace(/[^\d.]/g, '');
   const decimalIndex = sanitized.indexOf('.');
   let whole = decimalIndex < 0 ? sanitized : sanitized.slice(0, decimalIndex);
@@ -56,9 +60,8 @@ function sanitizePointsInput(value: string): string {
     ? ''
     : sanitized.slice(decimalIndex + 1).replace(/\./g, '').slice(0, 2);
   whole = whole.replace(/^0+(?=\d)/, '');
-  if (negative && whole === '0' && decimalIndex < 0) return '-';
-  if (!whole && !fraction && decimalIndex < 0) return negative ? '-' : '';
-  return `${negative ? '-' : ''}${whole}${decimalIndex >= 0 ? `.${fraction}` : ''}`;
+  if (!whole && !fraction && decimalIndex < 0) return '';
+  return `${whole}${decimalIndex >= 0 ? `.${fraction}` : ''}`;
 }
 
 function formatPointsInput(value: number): string {
@@ -67,12 +70,10 @@ function formatPointsInput(value: number): string {
 }
 
 function stepPoints(value: string, delta: number): string {
-  const cents = Math.round((Number(value) || 0) * 100) + delta * 100;
-  const sign = cents < 0 ? '-' : '';
-  const absolute = Math.abs(cents);
-  const whole = Math.floor(absolute / 100);
-  const fraction = String(absolute % 100).padStart(2, '0').replace(/0+$/, '');
-  return `${sign}${whole}${fraction ? `.${fraction}` : ''}`;
+  const cents = Math.max(0, Math.round((Number(value) || 0) * 100) + delta * 100);
+  const whole = Math.floor(cents / 100);
+  const fraction = String(cents % 100).padStart(2, '0').replace(/0+$/, '');
+  return `${whole}${fraction ? `.${fraction}` : ''}`;
 }
 
 function tournamentStatusToChip(status: TournamentStatus): {
@@ -105,6 +106,7 @@ export function AdminTournamentsPage({
   const [entries, setEntries] = useState<TournamentEntryRecord[]>([]);
   const [attemptsByPlayer, setAttemptsByPlayer] = useState<Record<string, TournamentAttemptRecord[]>>({});
   const [attemptsLoadedByPlayer, setAttemptsLoadedByPlayer] = useState<Record<string, boolean>>({});
+  const [todayKey, setTodayKey] = useState(() => getTournamentDateKey());
   const [players, setPlayers] = useState<Array<{ id: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
   const cardsRef = useRef<HTMLDivElement | null>(null);
@@ -123,13 +125,23 @@ export function AdminTournamentsPage({
   const [viewTiers, setViewTiers] = useState<TournamentTier[]>([]);
   const [viewTiersLoading, setViewTiersLoading] = useState(false);
   const [name, setName] = useState('');
-  const [eventDate, setEventDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [eventDate, setEventDate] = useState(() => getTournamentDateKey());
   const [roundsPerDay, setRoundsPerDay] = useState(String(defaults.tournamentRoundsPerDay));
   const [formError, setFormError] = useTransientFeedback<string>();
   const [customTiers, setCustomTiers] = useState<
     Array<{ id?: string; name: string; ruleText: string; points: string }>
   >([{ name: '', ruleText: '', points: '0' }]);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const refreshToday = () => setTodayKey(getTournamentDateKey());
+    const interval = window.setInterval(refreshToday, 60_000);
+    window.addEventListener('focus', refreshToday);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshToday);
+    };
+  }, []);
 
   useEffect(() => {
     setLoading(true);
@@ -243,13 +255,40 @@ export function AdminTournamentsPage({
       (attemptsByPlayer[entry.id] ?? []).filter((attempt) => attempt.rejected === false)
     ),
   ])), [entries, attemptsByPlayer]);
+  const passedChallengesByPlayer = useMemo(() => new Map(entries.map((entry) => [
+    entry.id,
+    calculateTournamentPassedChallengeCount(
+      (attemptsByPlayer[entry.id] ?? []).filter((attempt) => attempt.rejected === false)
+    ),
+  ])), [entries, attemptsByPlayer]);
+  const todayStatesByPlayer = useMemo(() => {
+    if (!activeTournament || tiers.length === 0) return new Map<string, TournamentState>();
+    const orderedTiers = tiers.map(({ id, orderIndex }) => ({ id, orderIndex }));
+    return new Map(entries.flatMap((entry) => {
+      if (!attemptsLoadedByPlayer[entry.id]) return [];
+      const attempts = (attemptsByPlayer[entry.id] ?? [])
+        .filter((attempt) => attempt.rejected === false)
+        .map(({ tierId, date, result }) => ({ tierId, date, result }));
+      const evaluation = evaluateTournamentAttempts(
+        orderedTiers,
+        activeTournament.totalRoundsPerDay,
+        todayKey,
+        attempts
+      );
+      return evaluation.valid ? [[entry.id, evaluation.state] as const] : [];
+    }));
+  }, [activeTournament, tiers, entries, attemptsLoadedByPlayer, attemptsByPlayer, todayKey]);
   const attemptsReadyForReport = entries.every((entry) => attemptsLoadedByPlayer[entry.id]);
   const maximumPoints = customTiers.reduce((sum, tier) => sum + Math.max(0, Number(tier.points) || 0), 0);
   const playerMap = useMemo(() => new Map(players.map((player) => [player.id, player])), [players]);
 
   const sortedEntries = useMemo(() => {
-    const rank = (e: TournamentEntryRecord) =>
-      e.status === 'completed' || e.status === 'out_of_rounds_today' ? 2 : e.staged ? 0 : 1;
+    const rank = (e: TournamentEntryRecord) => {
+      const state = todayStatesByPlayer.get(e.id);
+      const status = state?.status ?? e.status;
+      const staged = state?.staged ?? e.staged;
+      return status === 'completed' || status === 'out_of_rounds_today' ? 2 : staged ? 0 : 1;
+    };
     return [...entries].sort((a, b) => {
       const ra = rank(a);
       const rb = rank(b);
@@ -261,14 +300,14 @@ export function AdminTournamentsPage({
       }
       return (a.updatedAtMs ?? 0) - (b.updatedAtMs ?? 0);
     });
-  }, [entries, playerMap]);
+  }, [entries, playerMap, todayStatesByPlayer]);
 
   const openCreate = () => {
     editLoadId.current += 1;
     setBusy(false);
     setEditingTournament(null);
     setName('');
-    setEventDate(new Date().toISOString().slice(0, 10));
+    setEventDate(getTournamentDateKey());
     setRoundsPerDay(String(defaults.tournamentRoundsPerDay));
     setFormError(null);
     setCustomTiers([{ name: '', ruleText: '', points: '0' }]);
@@ -290,7 +329,7 @@ export function AdminTournamentsPage({
     setRoundsPerDay(String(t.totalRoundsPerDay));
     setCustomTiers(
       tournamentTiers.length > 0
-        ? tournamentTiers.map((tr) => ({ id: tr.id, name: tr.name, ruleText: tr.ruleText, points: formatPointsInput(tr.points ?? 0) }))
+        ? tournamentTiers.map((tr) => ({ id: tr.id, name: tr.name, ruleText: tr.ruleText, points: formatPointsInput(Math.max(0, tr.points ?? 0)) }))
         : [{ name: '', ruleText: '', points: '0' }]
     );
     setCreateOpen(true);
@@ -316,7 +355,7 @@ export function AdminTournamentsPage({
       setFormError('Enter a valid number of rounds per player (1–100).');
       return;
     }
-    const validTiers = customTiers.filter((t) => t.name.trim() && t.ruleText.trim()).map((tier) => ({ ...tier, points: Number.isFinite(Number(tier.points)) && Number(tier.points) !== 0 ? Number(Number(tier.points).toFixed(2)) : 0, name: toSentenceCase(tier.name), ruleText: toSentenceCase(tier.ruleText) }));
+    const validTiers = customTiers.filter((t) => t.name.trim() && t.ruleText.trim()).map((tier) => ({ ...tier, points: Number.isFinite(Number(tier.points)) && Number(tier.points) > 0 ? Number(Number(tier.points).toFixed(2)) : 0, name: toSentenceCase(tier.name), ruleText: toSentenceCase(tier.ruleText) }));
     if (validTiers.length === 0) {
       setFormError('Add at least one complete challenge before saving.');
       return;
@@ -536,23 +575,28 @@ export function AdminTournamentsPage({
                 <div className="space-y-3">
                   {sortedEntries.map((entry) => {
                     const p = playerMap.get(entry.id);
-                    const tier = tierMap.get(entry.currentTierId);
-                    const finished = entry.roundsUsedToday ?? 0;
+                    const todayState = todayStatesByPlayer.get(entry.id);
+                    const currentTierId = todayState?.currentTierId ?? entry.currentTierId;
+                    const tier = tierMap.get(currentTierId);
+                    const finished = todayState?.roundsUsedToday ?? entry.roundsUsedToday ?? 0;
                     const total = activeTournament.totalRoundsPerDay;
                     const left = Math.max(0, total - finished);
                     const attemptCounts = attemptCountsByPlayer.get(entry.id);
-                    const passed = attemptCounts?.passedCount ?? entry.passedCount ?? 0;
+                    const passedAttempts = attemptCounts?.passedCount ?? entry.passedCount ?? 0;
                     const failed = attemptCounts?.failedCount ?? entry.failedCount ?? 0;
-                    const totalAttempts = passed + failed;
+                    const totalAttempts = passedAttempts + failed;
                     const successRate =
-                      totalAttempts > 0 ? Math.round((passed / totalAttempts) * 100) : 0;
+                      totalAttempts > 0 ? Math.round((passedAttempts / totalAttempts) * 100) : 0;
                     const currentTierIdx = tiers.findIndex(
-                      (t) => t.id === entry.currentTierId
+                      (t) => t.id === currentTierId
                     );
-                    const isFinished =
-                      entry.status === 'completed' ||
-                      entry.status === 'out_of_rounds_today' ||
-                      left === 0;
+                    const statusToday = todayState?.status ?? entry.status;
+                    const passedChallenges = attemptsLoadedByPlayer[entry.id]
+                      ? passedChallengesByPlayer.get(entry.id) ?? 0
+                      : Math.min(tiers.length, Math.max(0, currentTierIdx) + (statusToday === 'completed' ? 1 : 0));
+                    const isCompleted = statusToday === 'completed';
+                    const roundsExhausted = !isCompleted && (statusToday === 'out_of_rounds_today' || left === 0);
+                    const isFinished = isCompleted || roundsExhausted;
 
                     return (
                       <Card key={entry.id}>
@@ -562,8 +606,8 @@ export function AdminTournamentsPage({
                               {p?.name ?? entry.id}
                             </span>
                             <StatusChip
-                              status={isFinished ? 'done' : activeTournament.status === 'closed' ? 'waiting' : 'shooting'}
-                              label={isFinished ? 'Completed' : activeTournament.status === 'closed' ? 'Unfinished' : 'In Progress'}
+                              status={isCompleted ? 'done' : 'waiting'}
+                              label={isCompleted ? 'Completed' : roundsExhausted ? 'Out of rounds today' : activeTournament.status === 'closed' ? 'Unfinished' : 'In Progress'}
                             />
                           </div>
 
@@ -577,7 +621,7 @@ export function AdminTournamentsPage({
                             </div>
                             <div className="px-1">
                               <div className="text-base font-bold text-[var(--text)]">
-                                {passed} / {tiers.length}
+                                {passedChallenges} / {tiers.length}
                               </div>
                               <div className="text-[11px] text-[var(--text-2)]">Challenges</div>
                             </div>
@@ -609,7 +653,7 @@ export function AdminTournamentsPage({
                               >
                                 {tiers.map((t, idx) => {
                                 const isPassed =
-                                  isFinished ||
+                                  isCompleted ||
                                   (currentTierIdx >= 0 && idx < currentTierIdx);
                                 const isActive =
                                   !isFinished && idx === currentTierIdx;
@@ -642,10 +686,14 @@ export function AdminTournamentsPage({
                           ) : null}
 
                           {/* Bottom Banner */}
-                          {isFinished ? (
+                          {isCompleted ? (
                             <div className="flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-[var(--status-done-fg)]">
                               <Trophy className="h-4 w-4 shrink-0" aria-hidden="true" />
                               <span>All challenges completed!</span>
+                            </div>
+                          ) : roundsExhausted ? (
+                            <div className="rounded-xl border border-[var(--status-waiting-border)] bg-[var(--status-waiting-bg)] px-3 py-2.5 text-center text-xs font-semibold text-[var(--status-waiting-fg)]">
+                              Out of rounds today. The current challenge is not completed.
                             </div>
                           ) : tier ? (
                             <div className="flex items-start gap-2 rounded-xl border border-[var(--status-shooting-border)] bg-[var(--status-shooting-bg)] px-3 py-2.5 text-xs text-[var(--status-shooting-fg)]">
@@ -782,15 +830,16 @@ export function AdminTournamentsPage({
                   />
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]" htmlFor={`tier-points-${idx}`}>
-                      Points
+                      Points (minimum 0)
                     </label>
                     <div className="flex items-center gap-2">
                       <Button
                         type="button"
                         variant="secondary"
                         className="h-11 w-11 shrink-0 p-0"
+                        disabled={(Number(tier.points) || 0) <= 0}
                         aria-label={`Decrease points for ${terminology.tierLabel} ${idx + 1}`}
-                        title="Decrease points by 1"
+                        title="Decrease points by 1 (minimum 0)"
                         onClick={() => setCustomTiers((prev) => prev.map((t, i) => i === idx ? { ...t, points: stepPoints(t.points, -1) } : t))}
                       >
                         <Minus className="h-4 w-4" aria-hidden="true" />
@@ -798,7 +847,7 @@ export function AdminTournamentsPage({
                       <input
                         id={`tier-points-${idx}`}
                         type="text"
-                        inputMode="text"
+                        inputMode="decimal"
                         value={tier.points}
                         onChange={(event) => setCustomTiers((prev) => prev.map((t, i) => i === idx ? { ...t, points: sanitizePointsInput(event.target.value) } : t))}
                         onBlur={() => setCustomTiers((prev) => prev.map((t, i) => i === idx ? { ...t, points: formatPointsInput(Number(t.points) || 0) } : t))}

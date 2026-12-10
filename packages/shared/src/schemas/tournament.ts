@@ -30,6 +30,7 @@ export type AttemptResult = z.infer<typeof AttemptResultSchema>;
 export const TournamentPointsSchema = z
   .number()
   .finite()
+  .nonnegative('Challenge points cannot be negative.')
   .refine((value) => Number(value.toFixed(2)) === value, 'Points must have at most two decimal places.');
 
 export const CreateTournamentInputSchema = z
@@ -90,6 +91,34 @@ export function calculateTournamentAttemptCounts(
   };
 }
 
+export function calculateTournamentPassedChallengeCount(
+  attempts: ReadonlyArray<Pick<TournamentAttemptRecord, 'tierId' | 'result' | 'rejected'>>
+): number {
+  const effectiveAttempts: Array<{ tierId: string; result: 'pass' | 'fail' }> = [];
+  for (const attempt of attempts) {
+    if (attempt.rejected === true) continue;
+    if (attempt.result === 'pass' || attempt.result === 'fail') {
+      effectiveAttempts.push({ tierId: attempt.tierId, result: attempt.result });
+    } else if (attempt.result === 'attempt_undo') {
+      effectiveAttempts.pop();
+    }
+  }
+  return new Set(
+    effectiveAttempts.filter((attempt) => attempt.result === 'pass').map((attempt) => attempt.tierId)
+  ).size;
+}
+
+export function getTournamentDateKey(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
 function pointsToCents(points: number): bigint {
   const text = String(Object.is(points, -0) ? 0 : points);
   const match = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(text);
@@ -124,10 +153,12 @@ export function calculateTournamentScoreCents(
     }
   }
 
-  return undoStack.reduce(
-    (score, attempt) => score + (attempt.result === 'pass' ? pointsByTier.get(attempt.tierId) ?? 0n : 0n),
-    0n
-  );
+  const scoredTiers = new Set<string>();
+  return undoStack.reduce((score, attempt) => {
+    if (attempt.result !== 'pass' || scoredTiers.has(attempt.tierId)) return score;
+    scoredTiers.add(attempt.tierId);
+    return score + (pointsByTier.get(attempt.tierId) ?? 0n);
+  }, 0n);
 }
 
 export function formatTournamentScore(cents: bigint): string {

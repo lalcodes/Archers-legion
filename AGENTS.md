@@ -7,13 +7,15 @@ Archers Legion is a mobile-first React Progressive Web App for sports training a
 ## Structure and data flow
 
 - `apps/web`: React 19, TypeScript, Vite, Tailwind CSS 4, Firebase client SDK, and PWA configuration. `src/pages` contains admin/player screens, `src/components` shared UI, `src/repositories` Firestore access, `src/lib` Firebase/auth helpers, and `src/modules` sport-specific UI.
-- `functions`: Firebase Cloud Functions v2 in TypeScript. `src` contains auth (`ensurePlayerProfile`, `revokeAdminSession`), check-in, round, tournament (`enrollTournamentPlayer`), and admin (`adminClearData`, `adminRemoveFromEvent`) handlers, plus audit helpers. `src/seed.ts` creates an admin and initial sport membership; it is emulator-only unless non-emulator seeding is explicitly enabled.
+- `functions`: Firebase Cloud Functions v2 in TypeScript. `src` contains auth (`ensurePlayerProfile`, `revokeAdminSession`), check-in, round, tournament (`enrollTournamentPlayer`, `onTournamentAttemptCreated`), and admin (`adminClearData`, `adminRemoveFromEvent`) handlers, plus audit helpers. `src/seed.ts` creates an admin and initial sport membership; it is emulator-only unless non-emulator seeding is explicitly enabled.
 - `packages/shared`: Zod schemas, shared types, sport module contracts/registry, and domain helpers used by both web and Functions.
 - `tests`: Vitest unit, Firestore Rules, Functions, and security suites organized by phase.
 - Root Firebase configuration, `firestore.rules`, and `firestore.indexes.json` configure emulators/deployment and database access. Hosting uses deploy target `main`, mapped in `.firebaserc` to the `archerslegion` site for the `prod` project only.
 - `docs/ADDING_A_SPORT.md`, `DECISIONS.md`, and `SECURITY_ASSESSMENT.md` contain design and security guidance. Read these before changing related behavior.
 
 Typical data flow: the web app authenticates with Firebase Auth, reads the active sport's membership and scoped Firestore data, and subscribes to live updates. Admin actions write validated session/check-in/round/tournament data through repositories or callable Functions. Firestore Rules authorize direct client access; Cloud Functions process trusted onboarding and append-only event records, update derived counts transactionally, and write audit records. Player pages query records scoped to the signed-in UID and sport. Firestore uses memory-only web caching to prevent private records from persisting between users; the service worker caches only app-shell assets.
+
+Tournament rules: challenge points are nonnegative and each challenge contributes its points at most once per player's score, even if the final challenge is passed repeatedly. Fails score zero; Undo replays the remaining attempt history. A player's local tournament day is based on the `Asia/Kolkata` date of the server `createdAt` timestamp. The UI distinguishes completed entries from players who have run out of rounds for the day. See `docs/TOURNAMENT_SCORING.md` for the scoring and progress details.
 
 ## Prerequisites and commands
 
