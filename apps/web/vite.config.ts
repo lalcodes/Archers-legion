@@ -23,7 +23,7 @@ export default defineConfig({
         name: 'Archers Legion',
         short_name: 'Archers Legion',
         description: 'Universal Training Session Management Platform',
-        theme_color: '#AB1D33',
+        theme_color: '#151F32',
         background_color: '#AB1D33',
         display: 'standalone',
         start_url: '/',
