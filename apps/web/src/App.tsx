@@ -41,6 +41,21 @@ const PlayerHistoryPage = lazy(() =>
   import('./pages/player/PlayerHistoryPage').then((m) => ({ default: m.PlayerHistoryPage }))
 );
 
+function StartupLoading() {
+  return (
+    <div
+      role="status"
+      className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 bg-[var(--bg)] px-4 text-sm text-[var(--text)]"
+    >
+      <span
+        aria-hidden="true"
+        className="size-5 rounded-full border-2 border-[var(--border-strong)] border-t-[var(--sport-accent)] motion-safe:animate-spin"
+      />
+      <span>Loading Archers Legion…</span>
+    </div>
+  );
+}
+
 export function App() {
   const { user, role, loading, membershipUnavailable, retryMembership, signOutAndClear } = useAuth();
   const online = useOnlineStatus();
@@ -54,17 +69,12 @@ export function App() {
   const [playerTab, setPlayerTab] = useState('home');
 
   if (loading) {
-    return (
-      <div className="mx-auto max-w-md space-y-4 p-6">
-        <Skeleton className="h-10 w-40" />
-        <Skeleton className="h-44 w-full" />
-      </div>
-    );
+    return <StartupLoading />;
   }
 
   if (!user) {
     return (
-      <Suspense fallback={<Skeleton className="mx-auto mt-10 h-64 max-w-md" />}>
+      <Suspense fallback={<StartupLoading />}>
         <LoginPage />
       </Suspense>
     );

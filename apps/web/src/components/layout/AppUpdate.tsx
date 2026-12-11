@@ -139,6 +139,11 @@ export function AppUpdate({ children }: { children: ReactNode }) {
       ]);
       if (writesSynced && navigator.onLine && !hasUnfinishedWork() &&
           await askWorker(waiting, 'APPLY_UPDATE') && await waitForActivation(waiting)) {
+        try {
+          window.sessionStorage.setItem('archers-legion-skip-splash', 'true');
+        } catch {
+          // The splash also checks for ordinary reloads if storage is unavailable.
+        }
         window.location.reload();
         reloading = true;
         return;
